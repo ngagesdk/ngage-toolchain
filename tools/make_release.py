@@ -18,6 +18,7 @@ import argparse
 import glob
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -47,6 +48,16 @@ SDK_PRUNE = [
 def git_files():
     out = subprocess.check_output(["git", "-C", ROOT, "ls-files"]).decode().splitlines()
     return [f for f in out if not f.startswith(("sdk/",))]
+
+
+def _force_remove(func, path, _exc):
+    # git marks its object files read-only, which Windows refuses to delete
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def rmtree(path):
+    shutil.rmtree(path, onerror=_force_remove)
 
 
 def copy(src, dst):
@@ -80,7 +91,7 @@ def main(argv=None):
     name = a.name or "ngagesdk-%s-x64" % a.platform
     stage = os.path.join(a.out, name)
     if os.path.exists(stage):
-        shutil.rmtree(stage)
+        rmtree(stage)
     os.makedirs(stage)
     for f in git_files():
         if f.startswith("bin/") and a.platform == "windows":
@@ -107,9 +118,9 @@ def main(argv=None):
     shutil.copytree(sdk_src, sdk_dst, ignore=ignore, symlinks=False)
     copy(cfg.extras, os.path.join(stage, "sdk", "extras"))
     if cfg.sdk_tools:
-        copy(cfg.sdk_tools, os.path.join(stage, "sdk", "tools"))
-    for junk in glob.glob(os.path.join(stage, "sdk", "tools", ".git")):
-        shutil.rmtree(junk)
+        # git checkouts (sdk/tools and anything inside it) stay out of the package
+        shutil.copytree(cfg.sdk_tools, os.path.join(stage, "sdk", "tools"), symlinks=False, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(".git"))
     # Windows: launchers, LLVM, Python
     if a.platform == "windows":
         if not (a.launcher and a.llvm and a.python):
