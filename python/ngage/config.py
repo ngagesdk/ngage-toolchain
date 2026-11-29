@@ -74,7 +74,8 @@ class Config:
         p = os.path.join(out, "vfs.yaml")
         stamp = os.path.join(out, "stamp")
         inc = os.path.join(self.sdk, "Series60", "Epoc32", "Include")
-        want = os.path.abspath(inc) + "|" + os.path.abspath(out)
+        from .sdkfix import OVERLAY_VERSION
+        want = os.path.abspath(inc) + "|" + os.path.abspath(out) + "|%d" % OVERLAY_VERSION
         try:
             ok = os.path.exists(p) and open(stamp).read() == want
         except OSError:

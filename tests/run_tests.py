@@ -248,6 +248,42 @@ GLDEF_C TInt E32Main() { CTicker* t = new CTicker; TInt c = t->iCount; delete t;
 
 
 @test
+def export_all_means_export_c():
+    """build_dll without a .def (--export-all) exports the EXPORT_C functions only, NewApplication
+    first, like the previous toolchain's dlltool --output-def (apparc calls ordinal 1 of an .app)."""
+    cfg = Config()
+    src_text = r'''
+#include <e32base.h>
+class CApaApplication;
+int helper_a(int x) { return x + 1; }
+int zz_helper(int x) { return x * 3; }
+EXPORT_C CApaApplication* NewApplication() { return (CApaApplication*)helper_a(0); }
+EXPORT_C TInt ZExported(TInt a) { return zz_helper(a); }
+GLDEF_C TInt E32Dll(TDllReason) { return KErrNone; }
+'''
+    compilers = [("ngage-c++", "clang")]
+    if os.path.exists(cfg.gcc2_cc1plus):
+        compilers.append(("ngage-g++2", "gcc2"))
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "app.cpp")
+        open(src, "w").write(src_text)
+        for drv, tag in compilers:
+            obj = os.path.join(td, tag + ".o")
+            lib = os.path.join(td, tag + ".a")
+            out = os.path.join(td, tag + ".app")
+            run([tool(drv), "-O2", "-c", src, "-o", obj])
+            run([cfg.tool("llvm-ar"), "rcs", lib, obj])
+            run([tool("ngage-cc"), "--dll", "--export-all", "--uid1=0x1000007a", "--uid2=0x100039ce",
+                 "--uid3=0x10005999", "--whole-archive", lib, "--no-whole-archive", "-o", out])
+            assert e32image.parse(open(out, "rb").read())["header"]["export_count"] == 2, tag
+            exp = run([cfg.tool("llvm-objdump"), "-s", "-j", ".ngage_exports", out + ".elf"])
+            nm = run([cfg.tool("llvm-nm"), out + ".elf"])
+            addr = [ln.split()[0] for ln in nm.splitlines() if "NewApplication" in ln][0]
+            word = exp.strip().splitlines()[-1].split()[1]
+            assert int.from_bytes(bytes.fromhex(word), "little") == int(addr, 16), (tag, exp, addr)
+
+
+@test
 def sdk_libs_with_large_symbol_tables():
     """SDK libraries passed by path (${EPOC_LIB}/avkon.lib) are recognised as PE, whatever their size."""
     cfg = Config()

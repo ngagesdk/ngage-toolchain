@@ -42,7 +42,7 @@ PATCHES = {
          "#define __DESC_NO_BIT_FIELDS__\n"
          "#define __NO_CLASS_CONSTS__\n"
          "#define IMPORT_C\n"
-         "#define EXPORT_C __attribute__((visibility(\"default\")))\n"
+         "#define EXPORT_C __attribute__((visibility(\"protected\")))\n"
          "#define TEMPLATE_SPECIALIZATION template<>\n"
          "#elif defined(__GCC32__)\n#define __DESC_NO_BIT_FIELDS__"),
         # clang code keeps IEEE double word order; only the GCC2 ABI swaps words
@@ -50,6 +50,10 @@ PATCHES = {
          "#if defined(__MARM__) && !defined(__NGAGE_MODERN__)\n#define __DOUBLE_WORDS_SWAPPED__"),
     ],
 }
+
+
+# bump when PATCHES change: existing overlays are regenerated
+OVERLAY_VERSION = 2
 
 
 def _read(p):
