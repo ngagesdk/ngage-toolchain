@@ -225,7 +225,7 @@ def main(argv=None):
                     help="directory with gcc-539, rcomp, bmconv, makesis and petran source tarballs")
     ap.add_argument("--with-gcc2", metavar="SRC", help="build the GCC2 backend from this gcc-539 tree/tarball")
     ap.add_argument("--gcc2-cc1plus", metavar="PATH", help="use an existing GCC2 cc1plus binary")
-    ap.add_argument("--with-extras", action="store_true", help="build SDL3 and SDL3_mixer into sdk/extras")
+    ap.add_argument("--with-extras", action="store_true", help="build SDL3, SDL3_mixer and zlib into sdk/extras")
     ap.add_argument("--runtime-only", action="store_true")
     ap.add_argument("--offline", action="store_true", help="never download anything")
     ap.add_argument("-v", "--verbose", action="store_true")
