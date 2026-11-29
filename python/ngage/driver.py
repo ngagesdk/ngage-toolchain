@@ -512,6 +512,34 @@ def _find_defined(objects, names):
     return None
 
 
+def _marked_exports(paths):
+    """Functions marked EXPORT_C, like the previous toolchain's dlltool --output-def: GCC2 code
+    carries "-export:NAME" in .drectve, clang code protected visibility (see sdkfix.py)."""
+    from .elf import ElfFile
+    from .coff import read_ar
+    names = set()
+    for p in paths:
+        data = open(p, "rb").read()
+        blobs = [data] if data[:4] == b"\x7fELF" else [b for _n, b in read_ar(data)] if data[:8] == b"!<arch>\n" else []
+        for b in blobs:
+            try:
+                e = ElfFile(b)
+            except ValueError:
+                continue
+            for sec in e.sections:
+                if sec.name == ".drectve":
+                    for tok in sec.data.decode("latin-1").replace("\0", " ").split():
+                        if tok.lower().startswith("-export:"):
+                            n = tok[8:].split(",")[0].strip('"')
+                            if n:
+                                names.add(n)
+            for sym in e.symbols:
+                if (sym.other & 3) == 3 and sym.bind in (1, 2) and sym.type == 2 and \
+                        sym.shndx not in (0, 0xFFF1, 0xFFF2) and sym.name:
+                    names.add(sym.name)
+    return sorted(names)
+
+
 def _global_functions(paths):
     """Defined global symbols of objects/archives, for --export-all (sorted, deterministic)."""
     from .elf import ElfFile
@@ -605,8 +633,15 @@ def link(cfg, o, items):
                     import_names[len(exports)] = external
                 exports.append(internal)
         if o.export_all:
-            exports += [n for n in _global_functions(objects) if n not in exports and n not in (
-                "_E32Dll", "_E32Startup")]
+            # as before: the EXPORT_C functions (ordinals in name order); libraries without any
+            # EXPORT_C (plain C) export all their global functions
+            found = _marked_exports(objects) or _global_functions(objects)
+            # an application's ordinal 1 must be NewApplication(), which apparc calls
+            for first in ("NewApplication__Fv", "_Z14NewApplicationv"):
+                if first in found:
+                    found.remove(first)
+                    found.insert(0, first)
+            exports += [n for n in found if n not in exports and n not in ("_E32Dll", "_E32Startup")]
     extra = []
     if exports:
         td = tempfile.mkdtemp(prefix="ngage-link-")
