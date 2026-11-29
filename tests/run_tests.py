@@ -248,6 +248,18 @@ GLDEF_C TInt E32Main() { CTicker* t = new CTicker; TInt c = t->iCount; delete t;
 
 
 @test
+def sdk_libs_with_large_symbol_tables():
+    """SDK libraries passed by path (${EPOC_LIB}/avkon.lib) are recognised as PE, whatever their size."""
+    cfg = Config()
+    from ngage import driver
+    for n in ("euser", "avkon"):
+        p = os.path.join(cfg.sdk_lib, n + ".lib")
+        if os.path.exists(p):
+            assert not driver._is_elf_archive(p), p
+    assert driver._is_elf_archive(os.path.join(cfg.implib_dir, "avkon.a"))
+
+
+@test
 def static_library_nrenderer():
     """SDK static library compiled by GCC2 (NRenderer.lib), used from GCC2 and from clang C++."""
     cfg = Config()
@@ -316,10 +328,19 @@ def cmake_compat_helpers():
         return "skipped (cmake/ninja not found)"
     with tempfile.TemporaryDirectory() as td:
         _cmake_build(os.path.join(ROOT, "tests", "cmake-compat"), td)
-        for f in ("compat.exe", "helloworld.rsc", "helloworld.rsg", "mylib.dll", "mylib.lib", "compat.sis"):
+        for f in ("compat.exe", "helloworld.rsc", "helloworld.rsg", "mylib.dll", "mylib.lib", "mylib_tmp.lib",
+                  "mylib2.dll", "compat.sis"):
             assert os.path.exists(os.path.join(td, f)), f
         assert e32image.verify(open(os.path.join(td, "mylib.dll"), "rb").read()) == []
         assert e32image.parse(open(os.path.join(td, "mylib.dll"), "rb").read())["header"]["export_count"] == 2
+        # .def aliases (external=internal): one function at two ordinals, importers see both names
+        assert e32image.parse(open(os.path.join(td, "mylib2.dll"), "rb").read())["header"]["export_count"] == 3
+        nm2 = run([Config().tool("llvm-nm"), os.path.join(td, "mylib2_tmp.lib")])
+        assert " sum2" in nm2 and " sum3" in nm2, nm2
+        # the DLL's own static library must survive (the import library is <file>_tmp.lib as before)
+        nm = run([Config().tool("llvm-nm"), os.path.join(td, "mylib.lib")])
+        assert "mylib_add" in nm and "__ngimp" not in nm, nm
+        run(["cmake", "--build", td])   # a rebuild relinks from the same static library
 
 
 @test
