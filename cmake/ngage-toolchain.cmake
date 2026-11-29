@@ -1,4 +1,3 @@
+# CMake toolchain file for the Nokia N-Gage SDK (drop-in replacement).
+#   cmake -G Ninja -S <project> -B build -DCMAKE_TOOLCHAIN_FILE=$NGAGESDK/cmake/ngage-toolchain.cmake
 include("${CMAKE_CURRENT_LIST_DIR}/ngage-toolchain-common.cmake")
-
-set(CMAKE_C_COMPILER "${EPOC_PLATFORM}/ngagesdk/bin/arm-epoc-pe-gcc.exe")
-set(CMAKE_CXX_COMPILER "${EPOC_PLATFORM}/gcc/bin/g++.exe")

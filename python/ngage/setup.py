@@ -1,0 +1,297 @@
+"""ngage-setup: configure the toolchain for an installed N-Gage SDK.
+
+  ngage-setup --sdk <path to sdk/6.1> [--llvm-bin DIR] [--with-gcc2 SRC]
+
+Steps:
+  1. write config.json
+  2. build the target runtime (crt0, C++ ABI, fixed-point math, GCC2 shims,
+     compiler-rt builtins) with clang
+  3. generate the SDK header overlay (case-insensitive VFS + compat patches)
+  4. convert every SDK import library into an ELF import library
+  5. optionally build the GCC 2.9x cc1plus backend from the Symbian source
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from .config import Config, ROOT, EXE
+
+RT_CFLAGS = ["--target=arm-none-eabi", "-march=armv4t", "-mtune=arm920t", "-mabi=apcs-gnu", "-mfloat-abi=soft",
+             "-marm", "-fno-pic", "-ffreestanding", "-fno-builtin", "-ffunction-sections", "-fdata-sections",
+             "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-O2", "-Wall", "-Wno-unused-function"]
+
+BUILTINS = ["divsi3", "udivsi3", "modsi3", "umodsi3", "divmodsi4", "udivmodsi4", "divdi3", "udivdi3", "moddi3",
+            "umoddi3", "divmoddi4", "udivmoddi4", "muldi3", "ashldi3", "ashrdi3", "lshrdi3", "negdi2", "cmpdi2",
+            "ucmpdi2", "clzsi2", "clzdi2", "ctzsi2", "ctzdi2", "popcountsi2", "popcountdi2", "ffssi2", "ffsdi2",
+            "bswapsi2", "bswapdi2", "addsf3", "subsf3", "mulsf3", "divsf3", "negsf2", "comparesf2", "adddf3",
+            "subdf3", "muldf3", "divdf3", "negdf2", "comparedf2", "extendsfdf2", "truncdfsf2", "fixsfsi", "fixdfsi",
+            "fixunssfsi", "fixunsdfsi", "fixsfdi", "fixdfdi", "fixunssfdi", "fixunsdfdi", "floatsisf", "floatsidf",
+            "floatunsisf", "floatunsidf", "floatdisf", "floatdidf", "floatundisf", "floatundidf", "powisf2",
+            "powidf2", "fp_mode", "arm/aeabi_div0", "arm/aeabi_drsub", "arm/aeabi_frsub", "arm/aeabi_idivmod.S",
+            "arm/aeabi_uidivmod.S", "arm/aeabi_ldivmod.S", "arm/aeabi_uldivmod.S", "arm/aeabi_memcpy.S",
+            "arm/aeabi_memset.S", "arm/aeabi_memmove.S", "arm/aeabi_memcmp.S", "arm/aeabi_dcmp.S",
+            "arm/aeabi_fcmp.S", "arm/aeabi_cdcmp.S", "arm/aeabi_cfcmp.S", "arm/aeabi_cdcmpeq_check_nan",
+            "arm/aeabi_cfcmpeq_check_nan"]
+
+
+def sh(cmd, verbose=False, **kw):
+    if verbose:
+        print(" ".join(cmd))
+    subprocess.check_call(cmd, **kw)
+
+
+def build_runtime(cfg, verbose=False):
+    clang = cfg.tool("clang")
+    ar = cfg.tool("llvm-ar")
+    lib = cfg.lib_dir
+    os.makedirs(lib, exist_ok=True)
+    rt = os.path.join(ROOT, "runtime")
+    inc = ["-I", os.path.join(ROOT, "include")]
+    shutil.copy(os.path.join(rt, "ngage.ld"), os.path.join(lib, "ngage.ld"))
+    with tempfile.TemporaryDirectory(prefix="ngage-rt-") as td:
+        def cc(src, out, extra=()):
+            sh([clang] + RT_CFLAGS + inc + list(extra) + ["-c", src, "-o", out], verbose)
+            return out
+
+        cc(os.path.join(rt, "crt", "crt0_exe.c"), os.path.join(lib, "crt0_exe.o"))
+        cc(os.path.join(rt, "crt", "crt0_dll.c"), os.path.join(lib, "crt0_dll.o"))
+
+        def archive(name, objs):
+            p = os.path.join(lib, name)
+            if os.path.exists(p):
+                os.remove(p)
+            sh([ar, "rcs", p] + objs, verbose)
+
+        archive("libngage_rt.a", [cc(os.path.join(rt, "cxx", "cxxabi.c"), os.path.join(td, "cxxabi.o")),
+                                  cc(os.path.join(rt, "rt", "symbian_glue.c"), os.path.join(td, "glue.o")),
+                                  cc(os.path.join(rt, "rt", "atomics.c"), os.path.join(td, "atomics.o"),
+                                     ["-Wno-builtin-requires-header", "-Wno-incompatible-library-redeclaration",
+                                      "-fno-builtin"])])
+        archive("libngage_fixmath.a", [cc(os.path.join(rt, "fixmath", "fixmath.c"), os.path.join(td, "fixmath.o"))])
+        archive("libngage_m.a", [cc(os.path.join(rt, "m", "libm_euser.c"), os.path.join(td, "libm.o"),
+                                    ["-fno-builtin", "-Wno-incompatible-library-redeclaration"])])
+        shutil.copy(os.path.join(lib, "libngage_m.a"), os.path.join(lib, "libm.a"))  # -lm
+        archive("libngage_gcc2.a", [cc(os.path.join(rt, "gcc2shim", "fpa_shims.S"), os.path.join(td, "fpa.o"))])
+        crt_src = os.path.join(ROOT, "third_party", "compiler-rt")
+        objs = []
+        for b in BUILTINS:
+            src = os.path.join(crt_src, b if b.endswith(".S") else b + ".c")
+            objs.append(cc(src, os.path.join(td, "crt_" + b.replace("/", "_").replace(".S", "") + ".o"),
+                           ["-I", crt_src, "-w"]))
+        archive("libclang_rt.builtins-armv4t.a", objs)
+
+
+def build_gcc2(src, prefix, verbose=False):
+    """Build cc1/cc1plus from the Symbian GCC 2.9x (build 539) source tree or tarball."""
+    script = os.path.join(ROOT, "gcc2", "build-cc1plus.sh")
+    sh(["sh", script, src, prefix], verbose)
+
+
+def download(url, dest):
+    import urllib.request
+    print("  downloading", url)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with urllib.request.urlopen(url) as r, open(dest, "wb") as f:
+        shutil.copyfileobj(r, f)
+
+
+def fetch_github_zip(repo, branch, dest):
+    """Fetch github.com/<repo> at <branch> into <dest> (shallow git clone, or zip download)."""
+    import zipfile
+    git = shutil.which("git")
+    if git:
+        if os.path.exists(dest):
+            shutil.rmtree(dest)
+        r = subprocess.run([git, "clone", "-q", "--depth", "1", "--branch", branch,
+                            "https://github.com/%s.git" % repo, dest])
+        if r.returncode == 0:
+            shutil.rmtree(os.path.join(dest, ".git"), ignore_errors=True)
+            return
+        print("  git clone failed, trying the zip archive")
+    tmp = tempfile.mkdtemp(prefix="ngage-fetch-")
+    z = os.path.join(tmp, "src.zip")
+    download("https://github.com/%s/archive/refs/heads/%s.zip" % (repo, branch), z)
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(tmp)
+    top = [d for d in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, d))][0]
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    shutil.move(os.path.join(tmp, top), dest)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def build_sdk_tools(tools_dir, verbose=False):
+    """packer and genaif from the ngagesdk/tools sources, for this host."""
+    if os.name == "nt" and os.path.exists(os.path.join(tools_dir, "packer.exe")):
+        return  # the repository ships Windows builds
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+    if not cc or not cxx:
+        print("  no host C/C++ compiler: keeping the prebuilt packer/genaif")
+        return
+    sh([cc, "-O2", "-o", os.path.join(tools_dir, "genaif" + EXE), os.path.join(tools_dir, "genaif.c")], verbose)
+    sh([cxx, "-O2", "-o", os.path.join(tools_dir, "packer" + EXE), os.path.join(tools_dir, "packer.cpp")], verbose)
+
+
+def convert_static_libs(cfg, verbose=False):
+    """SDK static libraries compiled by GCC2 (NRenderer.lib, 3dtypes.a, ...) -> ELF."""
+    from .coff import read_import_library
+    from . import coff2elf
+    out_dir = os.path.join(cfg.lib_dir, "coff2elf")
+    os.makedirs(out_dir, exist_ok=True)
+    n = 0
+    for f in sorted(glob.glob(os.path.join(cfg.sdk_lib, "*.lib")) + glob.glob(os.path.join(cfg.sdk_lib, "*.a"))):
+        try:
+            dll, _ = read_import_library(open(f, "rb").read())
+        except Exception:  # noqa: BLE001
+            dll = None
+        if dll:
+            continue
+        stem = os.path.splitext(os.path.basename(f))[0].lower()
+        if stem in ("eexe", "edll", "ecrt0", "wecrt0", "mcrt0", "wmcrt0"):
+            continue  # replaced by the toolchain's crt0
+        try:
+            coff2elf.convert_library(f, os.path.join(out_dir, stem + ".a"), llvm_ar=cfg.tool("llvm-ar"),
+                                     llvm_mc=cfg.tool("llvm-mc"), clang=cfg.tool("clang++"))
+            n += 1
+        except coff2elf.CoffError as e:
+            print("  skipped %s: %s" % (os.path.basename(f), e))
+    print("  converted %d static libraries" % n)
+
+
+LAUNCHER_COMMANDS = ("ngage-cc", "ngage-c++", "ngage-g++2", "ngage-gcc2", "ngage-rcomp", "ngage-elf2e32",
+                     "ngage-implib", "ngage-coff2elf", "ngage-sdkfix", "ngage-setup")
+
+
+def build_windows_launchers(cfg, verbose=False):
+    """Windows source checkout: compile bin/ngage-*.exe (CMake and Ninja need real executables)."""
+    if os.name != "nt":
+        return
+    bindir = os.path.join(ROOT, "bin")
+    if all(os.path.exists(os.path.join(bindir, c + ".exe")) for c in LAUNCHER_COMMANDS):
+        return
+    src = os.path.join(ROOT, "tools", "launcher", "ngage-launch.c")
+    out = os.path.join(ROOT, "build", "ngage-launch.exe")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    errors = []
+    for cc in (shutil.which("gcc"), shutil.which("clang"), cfg.tool("clang")):
+        if not cc:
+            continue
+        try:
+            sh([cc, "-O2", "-municode", "-static", src, "-o", out], verbose)
+            break
+        except (subprocess.CalledProcessError, OSError) as e:
+            errors.append("%s: %s" % (cc, e))
+    else:
+        raise SystemExit("ngage-setup: cannot build the Windows launchers (need a host gcc or clang):\n  " +
+                         "\n  ".join(errors))
+    for c in LAUNCHER_COMMANDS:
+        shutil.copy2(out, os.path.join(bindir, c + ".exe"))
+    print("      built bin/ngage-*.exe launchers")
+
+
+def install_sdk_windows_backend(cfg):
+    """Windows: use the SDK's own GCC 2.9x cc1/cc1plus (Cygwin build) and Win32 tools when nothing was built."""
+    if os.name != "nt" or not cfg.sdk:
+        return
+    g = os.path.join(cfg.sdk, "Shared", "EPOC32", "gcc")
+    lib = os.path.join(g, "lib", "gcc-lib", "arm-epoc-pe", "2.9-psion-98r2")
+    gdir = os.path.join(ROOT, "libexec", "gcc2")
+    srcs = [os.path.join(lib, "cc1plus.exe"), os.path.join(lib, "cc1.exe"), os.path.join(g, "bin", "cygwin1.dll")]
+    if not os.path.exists(cfg.gcc2_cc1plus) and all(os.path.exists(f) for f in srcs):
+        os.makedirs(gdir, exist_ok=True)
+        for f in srcs:
+            shutil.copy2(f, gdir)
+        print("      GCC2 backend: using the SDK's cc1plus.exe (Cygwin build)")
+    tdir = os.path.join(ROOT, "libexec", "tools")
+    for t in ("rcomp", "makesis", "bmconv", "uidcrc", "petran"):
+        src = os.path.join(cfg.sdk, "Shared", "EPOC32", "Tools", t + ".exe")
+        dst = os.path.join(tdir, t + ".exe")
+        if os.path.exists(src) and not os.path.exists(dst):
+            os.makedirs(tdir, exist_ok=True)
+            shutil.copy2(src, dst)
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(description="Set up the N-Gage SDK toolchain (source checkout)")
+    ap.add_argument("--sdk", help="use an existing SDK 6.1 directory instead of downloading ngagesdk/sdk")
+    ap.add_argument("--llvm-bin", default="", help="directory with clang, ld.lld, llvm-ar, llvm-mc")
+    ap.add_argument("--legacy-sources", metavar="DIR",
+                    help="directory with gcc-539, rcomp, bmconv, makesis and petran source tarballs")
+    ap.add_argument("--with-gcc2", metavar="SRC", help="build the GCC2 backend from this gcc-539 tree/tarball")
+    ap.add_argument("--gcc2-cc1plus", metavar="PATH", help="use an existing GCC2 cc1plus binary")
+    ap.add_argument("--with-extras", action="store_true", help="build SDL3 and SDL3_mixer into sdk/extras")
+    ap.add_argument("--runtime-only", action="store_true")
+    ap.add_argument("--offline", action="store_true", help="never download anything")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    a = ap.parse_args(argv)
+    cfgp = os.path.join(ROOT, "config.json")
+    data = json.load(open(cfgp)) if os.path.exists(cfgp) else {}
+    if a.sdk:
+        data["sdk"] = os.path.abspath(a.sdk)
+    if a.llvm_bin:
+        data["llvm_bin"] = os.path.abspath(a.llvm_bin)
+    if a.gcc2_cc1plus:
+        data["gcc2_cc1plus"] = os.path.abspath(a.gcc2_cc1plus)
+    if data:
+        json.dump(data, open(cfgp, "w"), indent=1)
+    cfg = Config()
+    print("[1/6] runtime libraries")
+    build_windows_launchers(cfg, a.verbose)
+    build_runtime(cfg, a.verbose)
+    if a.runtime_only:
+        return 0
+    if not cfg.sdk:
+        if a.offline:
+            print("ngage-setup: SDK missing and --offline given", file=sys.stderr)
+            return 1
+        print("[2/6] fetching the N-Gage SDK (github.com/ngagesdk/sdk)")
+        fetch_github_zip("ngagesdk/sdk", "main", os.path.join(ROOT, "sdk", "sdk"))
+        cfg = Config()
+    else:
+        print("[2/6] SDK: %s" % cfg.sdk)
+    tools_dir = os.path.join(ROOT, "sdk", "tools")
+    if not os.path.isdir(tools_dir) and not a.offline:
+        print("[3/6] fetching SDK tools (github.com/ngagesdk/tools)")
+        fetch_github_zip("ngagesdk/tools", "main", tools_dir)
+        build_sdk_tools(tools_dir, a.verbose)
+    else:
+        print("[3/6] SDK tools: %s" % (tools_dir if os.path.isdir(tools_dir) else "not installed"))
+    print("[4/6] import libraries and static libraries")
+    from . import implib
+    args = ["--sdk-lib", cfg.sdk_lib, "--out", cfg.implib_dir, "--vfsoverlay", cfg.vfs]
+    for d in cfg.sdk_include:
+        args += ["--sdk-include", d]
+    if cfg.llvm_bin:
+        args += ["--llvm-bin", cfg.llvm_bin]
+    implib.main(args)
+    convert_static_libs(cfg, a.verbose)
+    print("[5/6] GCC2 backend and legacy tools")
+    if a.legacy_sources:
+        sh([sys.executable, os.path.join(ROOT, "tools", "build_legacy_tools.py"), os.path.abspath(a.legacy_sources),
+            os.path.join(ROOT, "libexec", "tools")], a.verbose)
+        if not a.with_gcc2:
+            tb = sorted(glob.glob(os.path.join(a.legacy_sources, "gcc-539*source*.tar.*")))
+            if tb and not os.path.exists(cfg.gcc2_cc1plus):
+                a.with_gcc2 = tb[-1]
+    if a.with_gcc2:
+        build_gcc2(os.path.abspath(a.with_gcc2), os.path.join(ROOT, "libexec", "gcc2"), a.verbose)
+    install_sdk_windows_backend(Config())
+    print("      GCC2 backend: %s" % ("installed" if os.path.exists(Config().gcc2_cc1plus) else
+                                       "missing (C++ needs it by default; use --legacy-sources)"))
+    if a.with_extras:
+        print("[6/6] building SDL3 and SDL3_mixer")
+        sh([sys.executable, os.path.join(ROOT, "tools", "build_extras.py")], a.verbose)
+    else:
+        print("[6/6] extras: %s" % ("present" if Config().extras else "not built (use --with-extras)"))
+    print("ngage-setup: done.  CMake toolchain file: %s" % os.path.join(ROOT, "cmake", "ngage-toolchain.cmake"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

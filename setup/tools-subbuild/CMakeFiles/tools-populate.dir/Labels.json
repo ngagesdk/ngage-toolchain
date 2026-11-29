@@ -1,0 +1,46 @@
+{
+	"sources" : 
+	[
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/tools-populate"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/3e53020f83af41b429059e9a86a73ec0/tools-populate.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/46e1496ac25f95779abf2a8fffd79bc5/tools-populate-complete.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-build.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-configure.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-download.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-install.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-mkdir.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-patch.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-test.rule"
+		},
+		{
+			"file" : "C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/74c42e2771a4c4d250cdbdc30a8548b9/tools-populate-update.rule"
+		}
+	],
+	"target" : 
+	{
+		"labels" : 
+		[
+			"tools-populate"
+		],
+		"name" : "tools-populate"
+	}
+}

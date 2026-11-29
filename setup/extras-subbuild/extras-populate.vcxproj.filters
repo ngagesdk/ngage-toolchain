@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-mkdir.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-download.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-update.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-patch.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-configure.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-build.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-install.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\84223e250b6126f75d33b196df3c0297\extras-populate-test.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\cedda8d9474d94d3b5603494cce40a63\extras-populate-complete.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\62c4743ce1c3872aa4b93ad6b67d30a0\extras-populate.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\Development\Projects\ng-toolchain\setup\extras-subbuild\CMakeFiles\extras-populate" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{CEDD33D7-D199-35B7-A14F-7EDD7B24A5B2}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>
