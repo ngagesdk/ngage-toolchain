@@ -243,6 +243,10 @@ def user_vfs(o, src):
     Symbian projects were written on Windows).  Cached per directory set."""
     if os.environ.get("NGAGE_CASE_SENSITIVE") == "1":
         return []
+    if os.name == "nt":
+        # Windows file systems are case-insensitive and accept backslashes already, and clang
+        # cannot resolve "../" includes from inside a virtual directory with Windows paths.
+        return []
     import hashlib
     import json
     dirs = []
