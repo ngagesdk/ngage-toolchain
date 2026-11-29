@@ -124,6 +124,11 @@ def main(argv=None):
             src = os.path.join(a.llvm, "bin", t + exe)
             if os.path.exists(src):
                 copy(src, os.path.join(stage, "llvm", "bin", t + exe))
+        # clang's own headers (stddef.h, stdarg.h, ...) and shared libraries the binaries need
+        for inc in glob.glob(os.path.join(a.llvm, "lib", "clang", "*", "include")):
+            copy(inc, os.path.join(stage, "llvm", os.path.relpath(inc, a.llvm)))
+        for so in glob.glob(os.path.join(a.llvm, "lib", "libtinfo.so*")):
+            copy(so, os.path.join(stage, "llvm", "lib", os.path.basename(so)))
         for lic in ("LICENSE.TXT",):
             for p in glob.glob(os.path.join(a.llvm, "**", lic), recursive=True)[:1]:
                 copy(p, os.path.join(stage, "llvm", lic))
