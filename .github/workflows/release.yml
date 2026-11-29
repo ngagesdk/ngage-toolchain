@@ -1,0 +1,185 @@
+# Builds, tests and packages the N-Gage SDK for Windows and Linux.
+#
+# One-time setup by a maintainer: create a release named "legacy-sources" in
+# this repository and attach the GPL/community source tarballs the GCC2
+# backend and legacy tools are built from:
+#   gcc-539-2aeh-source.tar.bz2  rcomp_7.0.1-2.tar.gz  bmconv_1.1.0-2.tar.gz
+#   makesis_2.0.0-1.tar.gz       petran_1.0.0-2.tar.gz
+#
+# Pushing a tag v* publishes ngagesdk-windows-x64.zip and
+# ngagesdk-linux-x64.tar.xz as a GitHub release.
+name: SDK release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  LLVM_VERSION: 18.1.8
+  PYTHON_STANDALONE: cpython-3.12.8+20241206
+  PYTHON_STANDALONE_TAG: "20241206"
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Host tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake bison libtinfo5
+
+      - name: LLVM ${{ env.LLVM_VERSION }} (bundled into the package)
+        run: |
+          curl -sSL -o llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/clang+llvm-${LLVM_VERSION}-x86_64-linux-gnu-ubuntu-18.04.tar.xz
+          mkdir -p "$RUNNER_TEMP/llvm" && tar xf llvm.tar.xz -C "$RUNNER_TEMP/llvm" --strip-components=1
+          cp -L /usr/lib/x86_64-linux-gnu/libtinfo.so.5 "$RUNNER_TEMP/llvm/lib/"
+          "$RUNNER_TEMP/llvm/bin/clang" --version
+          echo "LLVM_DIR=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
+
+      - name: Legacy sources
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download legacy-sources --repo "${{ github.repository }}" --dir "$RUNNER_TEMP/legacy"
+
+      - name: Setup (SDK, runtime, libraries, GCC2 backend, legacy tools, SDL3)
+        run: ./bin/ngage-setup --llvm-bin "$LLVM_DIR/bin" --legacy-sources "$RUNNER_TEMP/legacy" --with-extras
+
+      - name: Tests
+        run: python3 tests/run_tests.py
+
+      - name: Build all projects through the CMake toolchain file
+        run: |
+          . ./ngage-env.sh
+          for p in projects/*/; do
+            n=$(basename "$p")
+            cmake -G Ninja -S "$p" -B "build/projects/$n" -DCMAKE_TOOLCHAIN_FILE="$CMAKE_TOOLCHAIN_FILE" \
+                  -DCMAKE_PREFIX_PATH="$NGAGESDK/sdk/extras/lib/cmake" -DBUILD_CI_WORKFLOW=ON
+            cmake --build "build/projects/$n"
+          done
+
+      - name: Package
+        run: python3 tools/make_release.py --platform linux --llvm "$LLVM_DIR" --out dist
+
+      - uses: actions/upload-artifact@v4
+        with: { name: ngagesdk-linux-x64, path: dist/ngagesdk-linux-x64.tar.xz }
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run: { shell: pwsh }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: >-
+            mingw-w64-i686-gcc make diffutils tar bzip2 mingw-w64-i686-python
+
+      - name: Ninja
+        run: choco install ninja --confirm --no-progress
+
+      - name: LLVM ${{ env.LLVM_VERSION }} and Python (bundled into the package)
+        run: |
+          $t = $env:RUNNER_TEMP
+          curl.exe -sSL -o "$t/llvm.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/clang+llvm-$env:LLVM_VERSION-x86_64-pc-windows-msvc.tar.xz"
+          New-Item -ItemType Directory -Force "$t/llvm" | Out-Null
+          tar -xf "$t/llvm.tar.xz" -C "$t/llvm" --strip-components=1
+          curl.exe -sSL -o "$t/py.tar.gz" "https://github.com/astral-sh/python-build-standalone/releases/download/$env:PYTHON_STANDALONE_TAG/$env:PYTHON_STANDALONE-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+          tar -xzf "$t/py.tar.gz" -C "$t"
+          "LLVM_DIR=$t/llvm" | Out-File -Append $env:GITHUB_ENV
+          "PY=$t/python/python.exe" | Out-File -Append $env:GITHUB_ENV
+          "PY_DIR=$t/python" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Legacy sources
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download legacy-sources --repo "${{ github.repository }}" --dir "$env:RUNNER_TEMP/legacy"
+
+      - name: Native launchers (bin/*.exe)
+        shell: msys2 {0}
+        run: |
+          mkdir -p build
+          gcc -O2 -municode -static tools/launcher/ngage-launch.c -o build/ngage-launch.exe
+          for c in ngage-cc ngage-c++ ngage-g++2 ngage-gcc2 ngage-rcomp ngage-elf2e32 ngage-implib ngage-coff2elf ngage-sdkfix ngage-setup; do
+            cp build/ngage-launch.exe bin/$c.exe
+          done
+
+      - name: Setup (SDK, runtime, import and static libraries)
+        run: |
+          & $env:PY -E -s python/ngage/launch.py ngage-setup --llvm-bin "$env:LLVM_DIR/bin"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: GCC2 backend (native MinGW build)
+        id: gcc2
+        continue-on-error: true
+        shell: msys2 {0}
+        run: sh gcc2/build-cc1plus.sh "$(cygpath -u "$RUNNER_TEMP")/legacy/gcc-539-2aeh-source.tar.bz2" libexec/gcc2
+
+      - name: GCC2 backend fallback (the SDK's own compiler binaries)
+        if: steps.gcc2.outcome != 'success'
+        run: |
+          $g = "sdk/sdk/6.1/Shared/EPOC32/gcc"
+          New-Item -ItemType Directory -Force libexec/gcc2 | Out-Null
+          Copy-Item "$g/lib/gcc-lib/arm-epoc-pe/2.9-psion-98r2/cc1plus.exe","$g/lib/gcc-lib/arm-epoc-pe/2.9-psion-98r2/cc1.exe","$g/bin/cygwin1.dll" libexec/gcc2/
+          "GCC2 backend: SDK build 540 (Cygwin) - native MinGW build failed" | Out-File libexec/gcc2/NOTE.txt
+
+      - name: Legacy tools (the SDK's native Win32 builds)
+        run: |
+          New-Item -ItemType Directory -Force libexec/tools | Out-Null
+          foreach ($t in "rcomp","makesis","bmconv","uidcrc","petran") {
+            Copy-Item "sdk/sdk/6.1/Shared/EPOC32/Tools/$t.exe" libexec/tools/
+          }
+
+      - name: SDL3 and SDL3_mixer
+        run: |
+          & $env:PY -E -s tools/build_extras.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Tests
+        run: |
+          & $env:PY -E -s tests/run_tests.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build all projects through the CMake toolchain file
+        run: |
+          $env:NGAGESDK = ($PWD.Path -replace '\\','/')
+          foreach ($p in Get-ChildItem projects -Directory) {
+            cmake -G Ninja -S $p.FullName -B "build/projects/$($p.Name)" -DCMAKE_TOOLCHAIN_FILE="$env:NGAGESDK/cmake/ngage-toolchain.cmake" -DCMAKE_PREFIX_PATH="$env:NGAGESDK/sdk/extras/lib/cmake" -DBUILD_CI_WORKFLOW=ON
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            cmake --build "build/projects/$($p.Name)"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Package
+        run: |
+          & $env:PY -E -s tools/make_release.py --platform windows --launcher build/ngage-launch.exe --llvm $env:LLVM_DIR --python $env:PY_DIR --out dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Smoke-test the package from a different directory
+        run: |
+          Expand-Archive dist/ngagesdk-windows-x64.zip -DestinationPath C:/pkgtest
+          $env:NGAGESDK = "C:/pkgtest/ngagesdk-windows-x64"
+          cmake -G Ninja -S "$env:NGAGESDK/projects/template" -B C:/pkgtest/b -DCMAKE_TOOLCHAIN_FILE="$env:NGAGESDK/cmake/ngage-toolchain.cmake" -DCMAKE_PREFIX_PATH="$env:NGAGESDK/sdk/extras/lib/cmake"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build C:/pkgtest/b
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with: { name: ngagesdk-windows-x64, path: dist/ngagesdk-windows-x64.zip }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ linux, windows ]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ngagesdk-windows-x64.zip
+            dist/ngagesdk-linux-x64.tar.xz

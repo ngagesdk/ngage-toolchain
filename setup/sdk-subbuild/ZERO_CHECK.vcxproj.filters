@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\dae96256c034a0f653abb2584cfb57ad\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{6EBB4186-BE05-3425-BCC4-67A95D696B90}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

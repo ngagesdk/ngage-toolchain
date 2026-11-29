@@ -1,0 +1,10 @@
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\SDK-SUBBUILD\CMAKEFILES\DAE96256C034A0F653ABB2584CFB57AD\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Development/Projects/ng-toolchain/setup/sdk-subbuild -BC:/Development/Projects/ng-toolchain/setup/sdk-subbuild --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Development/Projects/ng-toolchain/setup/sdk-subbuild/sdk-populate.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
