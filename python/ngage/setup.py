@@ -236,6 +236,15 @@ def main(argv=None):
         data["sdk"] = os.path.abspath(a.sdk)
     if a.llvm_bin:
         data["llvm_bin"] = os.path.abspath(a.llvm_bin)
+    elif not data.get("llvm_bin") and not os.path.isdir(os.path.join(ROOT, "llvm", "bin")):
+        # Remember the LLVM found on PATH now: IDEs such as Visual Studio run the toolchain with a
+        # different PATH, where another clang may come first (often without llvm-mc / ld.lld).
+        found = shutil.which("clang")
+        if found:
+            d = os.path.dirname(os.path.realpath(found))
+            exe = ".exe" if os.name == "nt" else ""
+            if all(os.path.exists(os.path.join(d, t + exe)) for t in ("ld.lld", "llvm-mc", "llvm-ar")):
+                data["llvm_bin"] = d
     if a.gcc2_cc1plus:
         data["gcc2_cc1plus"] = os.path.abspath(a.gcc2_cc1plus)
     if data:
