@@ -238,6 +238,18 @@ def run(cmd, verbose, **kw):
     return r
 
 
+def sdk_overlay_flags(cfg):
+    """Patched SDK headers.  Linux: a case-insensitive VFS overlay over the SDK includes.  Windows: the
+    file system is case-insensitive already and clang's VFS breaks relative '../' includes with Windows
+    paths, so the patched headers are simply searched before the SDK's own include directories."""
+    if not cfg.vfs:
+        return []
+    if os.name == "nt":
+        inc = os.path.join(os.path.dirname(cfg.vfs), "include")
+        return ["-isystem", inc] if os.path.isdir(inc) else []
+    return ["-ivfsoverlay", cfg.vfs]
+
+
 def user_vfs(o, src):
     """Case-insensitive view of the project's own include directories (legacy
     Symbian projects were written on Windows).  Cached per directory set."""
@@ -300,8 +312,7 @@ def common_clang_flags(cfg, o, lang):
     f += SYMBIAN_DEFINES + ["-D__NGAGE_MODERN__", "-D__DLL__" if o.dll else "-D__EXE__"]
     if o.fixed_point:
         f += ["-ffixed-point", "-D__NGAGE_FIXED_POINT__=1", "-Wdouble-promotion"]
-    if cfg.vfs:
-        f += ["-ivfsoverlay", cfg.vfs]
+    f += sdk_overlay_flags(cfg)
     for d in cfg.sdk_include:
         f += ["-isystem", d]
     return f
@@ -350,8 +361,7 @@ def compile_gcc2(cfg, o, src, out, lang="c++"):
             ["-D__DLL__" if o.dll else "-D__EXE__"]
         if o.fixed_point:
             pp.append("-D__NGAGE_FIXED_POINT__=1")
-        if cfg.vfs:
-            pp += ["-ivfsoverlay", cfg.vfs]
+        pp += sdk_overlay_flags(cfg)
         pp += ["-isystem", cfg.include_dir]
         for d in cfg.sdk_include:
             pp += ["-isystem", d]

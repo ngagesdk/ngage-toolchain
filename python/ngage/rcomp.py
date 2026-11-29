@@ -38,9 +38,8 @@ def main(argv=None):
         rpp = os.path.join(td, "res.rpp")
         cmd = [cfg.tool("clang"), "-E", "-P", "-x", "c", "-nostdinc", "-undef", "-D_UNICODE", "-DLANGUAGE_SC",
                "-Wno-nonportable-include-path", "-I", os.path.dirname(os.path.abspath(a.source))]
-        if cfg.vfs:
-            cmd += ["-ivfsoverlay", cfg.vfs]
-        from .driver import Options, user_vfs
+        from .driver import Options, user_vfs, sdk_overlay_flags
+        cmd += sdk_overlay_flags(cfg)
         o = Options()
         for d in a.inc:
             o.cpp_flags += ["-I", d]
