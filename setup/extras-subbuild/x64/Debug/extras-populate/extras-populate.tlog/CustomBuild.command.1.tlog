@@ -1,0 +1,150 @@
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-MKDIR.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -Dcfgdir=/Debug -P C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/tmp/extras-populate-mkdirs.cmake
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-mkdir
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-DOWNLOAD.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\sdk
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/tmp/extras-populate-gitclone.cmake
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-download
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-UPDATE.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\sdk\extras
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/tmp/extras-populate-gitupdate.cmake
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-PATCH.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-patch
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-CONFIGURE.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\extras-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-configure
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-BUILD.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\extras-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-build
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-INSTALL.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\extras-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-install
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\84223E250B6126F75D33B196DF3C0297\EXTRAS-POPULATE-TEST.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\extras-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-test
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\CEDDA8D9474D94D3B5603494CCE40A63\EXTRAS-POPULATE-COMPLETE.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E make_directory C:/Development/Projects/ng-toolchain/setup/extras-subbuild/CMakeFiles/Debug
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/CMakeFiles/Debug/extras-populate-complete
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/extras-subbuild/extras-populate-prefix/src/extras-populate-stamp/Debug/extras-populate-done
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKEFILES\62C4743CE1C3872AA4B93AD6B67D30A0\EXTRAS-POPULATE.RULE
+setlocal
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\EXTRAS-SUBBUILD\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Development/Projects/ng-toolchain/setup/extras-subbuild -BC:/Development/Projects/ng-toolchain/setup/extras-subbuild --check-stamp-file C:/Development/Projects/ng-toolchain/setup/extras-subbuild/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

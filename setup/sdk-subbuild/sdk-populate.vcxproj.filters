@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-mkdir.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-download.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-update.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-patch.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-configure.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-build.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-install.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\34a7f1d31b29cce9f3910b3f586537eb\sdk-populate-test.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\8eb6210f0b4157859a3df425547e8119\sdk-populate-complete.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\dae96256c034a0f653abb2584cfb57ad\sdk-populate.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\Development\Projects\ng-toolchain\setup\sdk-subbuild\CMakeFiles\sdk-populate" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{6EBB4186-BE05-3425-BCC4-67A95D696B90}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

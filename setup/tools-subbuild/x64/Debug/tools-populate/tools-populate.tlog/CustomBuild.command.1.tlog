@@ -1,0 +1,150 @@
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-MKDIR.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -Dcfgdir=/Debug -P C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/tmp/tools-populate-mkdirs.cmake
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-mkdir
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-DOWNLOAD.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\sdk
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/tmp/tools-populate-gitclone.cmake
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-download
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-UPDATE.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\sdk\tools
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -P C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/tmp/tools-populate-gitupdate.cmake
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-PATCH.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-patch
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-CONFIGURE.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\tools-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-configure
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-BUILD.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\tools-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-build
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-INSTALL.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\tools-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-install
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\74C42E2771A4C4D250CDBDC30A8548B9\TOOLS-POPULATE-TEST.RULE
+setlocal
+cd C:\Development\Projects\ng-toolchain\setup\tools-build
+if %errorlevel% neq 0 goto :cmEnd
+C:
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E echo_append
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-test
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\46E1496AC25F95779ABF2A8FFFD79BC5\TOOLS-POPULATE-COMPLETE.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -E make_directory C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/Debug
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/Debug/tools-populate-complete
+if %errorlevel% neq 0 goto :cmEnd
+"C:\Program Files\CMake\bin\cmake.exe" -E touch C:/Development/Projects/ng-toolchain/setup/tools-subbuild/tools-populate-prefix/src/tools-populate-stamp/Debug/tools-populate-done
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKEFILES\3E53020F83AF41B429059E9A86A73EC0\TOOLS-POPULATE.RULE
+setlocal
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^C:\DEVELOPMENT\PROJECTS\NG-TOOLCHAIN\SETUP\TOOLS-SUBBUILD\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Development/Projects/ng-toolchain/setup/tools-subbuild -BC:/Development/Projects/ng-toolchain/setup/tools-subbuild --check-stamp-file C:/Development/Projects/ng-toolchain/setup/tools-subbuild/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
