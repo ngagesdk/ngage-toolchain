@@ -473,22 +473,21 @@ def resolve_lib(cfg, o, name):
 
 
 def _is_elf_archive(p):
+    """True for an ELF object or an archive whose first real member is ELF (not PE-COFF)."""
     try:
         with open(p, "rb") as f:
             head = f.read(8)
             if head != b"!<arch>\n":
                 return head[:4] == b"\x7fELF"
-            # find first real member
-            data = f.read(1 << 16)
-        pos = 0
-        while pos + 60 <= len(data):
-            name = data[pos:pos + 16].strip()
-            size = int(data[pos + 48:pos + 58].strip() or 0)
-            body = data[pos + 60:pos + 64]
-            if name not in (b"/", b"//", b"/SYM64/"):
-                return body[:4] == b"\x7fELF"
-            pos += 60 + size + (size & 1)
-        return True
+            while True:   # skip symbol tables (they can be large: avkon.lib, euser.lib)
+                hdr = f.read(60)
+                if len(hdr) < 60:
+                    return False
+                name = hdr[:16].strip()
+                size = int(hdr[48:58].strip() or 0)
+                if name not in (b"/", b"//", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED"):
+                    return f.read(4) == b"\x7fELF"
+                f.seek(size + (size & 1), 1)
     except (OSError, ValueError):
         return False
 
@@ -548,6 +547,12 @@ def _read_def(path):
             continue
         parts = line.split()
         name = parts[0]
+        # "external=internal": the DLL exports the internal symbol at this ordinal; importers
+        # (our import library) use the external name
+        ext = name
+        if "=" in name:
+            ext, name = name.split("=", 1)
+            name = name or ext
         ordinal = None
         for t in parts[1:]:
             if t.startswith("@") and t[1:].isdigit():
@@ -556,15 +561,15 @@ def _read_def(path):
                 continue
             elif t.isdigit() and ordinal is None:
                 ordinal = int(t)
-        entries.append((ordinal, len(entries), name))
+        entries.append((ordinal, len(entries), name, ext))
     if any(e[0] for e in entries):
         n = max(e[0] or 0 for e in entries)
-        table = ["__ngage_missing_export"] * n
-        for ordn, _i, name in entries:
+        table = [("__ngage_missing_export", "__ngage_missing_export")] * n
+        for ordn, _i, name, ext in entries:
             if ordn:
-                table[ordn - 1] = name
+                table[ordn - 1] = (name, ext)
         return table
-    return [e[2] for e in entries]
+    return [(e[2], e[3]) for e in entries]
 
 
 def link(cfg, o, items):
@@ -586,6 +591,7 @@ def link(cfg, o, items):
             if whole and k == "lib":
                 objects.append(p)
     exports = []
+    import_names = {}   # position -> name importers use, where a .def gives "external=internal"
     if o.dll:
         if o.app:
             exports.append(_find_defined(objects, ["_Z14NewApplicationv", "NewApplication__Fv"]) or
@@ -594,7 +600,10 @@ def link(cfg, o, items):
             with open(o.exports) as f:
                 exports += [ln.split("#")[0].strip() for ln in f if ln.split("#")[0].strip()]
         if o.def_file:
-            exports += _read_def(o.def_file)
+            for internal, external in _read_def(o.def_file):
+                if external != internal:
+                    import_names[len(exports)] = external
+                exports.append(internal)
         if o.export_all:
             exports += [n for n in _global_functions(objects) if n not in exports and n not in (
                 "_E32Dll", "_E32Startup")]
@@ -640,7 +649,7 @@ def link(cfg, o, items):
     if o.verbose:
         sys.stderr.write("ngage-elf2e32 %s -> %s (%d bytes)\n" % (elf, out, len(img)))
     if o.implib_out and o.dll:
-        write_dll_implib(cfg, o, exports, uid3)
+        write_dll_implib(cfg, o, [import_names.get(i, e) for i, e in enumerate(exports)], uid3)
 
 
 def write_dll_implib(cfg, o, exports, uid3):
@@ -651,7 +660,11 @@ def write_dll_implib(cfg, o, exports, uid3):
     import re
     # Symbian form: NAME[10005998].DLL (8 hex digits, no 0x)
     name = re.sub(r"\[(?:0[xX])?([0-9A-Fa-f]{1,8})\]", lambda m: "[%08x]" % int(m.group(1), 16), name)
-    imports = [(e, i + 1, True) for i, e in enumerate(exports) if e != "__ngage_missing_export"]
+    imports, seen = [], set()
+    for i, e in enumerate(exports):
+        if e != "__ngage_missing_export" and e not in seen:   # same function at two ordinals: first wins
+            seen.add(e)
+            imports.append((e, i + 1, True))
     asm = implib.generate_asm(name, imports, {}, {}, [])
     with tempfile.TemporaryDirectory() as td:
         sp = os.path.join(td, "imp.s")

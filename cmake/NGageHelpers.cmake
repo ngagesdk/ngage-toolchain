@@ -19,7 +19,10 @@ endif()
 # Links the static library <LIB>.lib into a DLL that exports every function
 # defined in it (the previous implementation exported everything via dlltool).
 function(build_dll LIB FILENAME EXTENSION UID1 UID2 UID3 LIBS)
+  # the previous version generated <file>.def from the library; projects may depend on that target
+  add_custom_target(${FILENAME}.def DEPENDS ${LIB})
   build_dll_ex("${LIB}" "${FILENAME}" "${EXTENSION}" "${UID1}" "${UID2}" "${UID3}" "${LIBS}" "")
+  add_dependencies(${FILENAME}_tmp.exp ${FILENAME}.def)
 endfunction()
 
 # build_dll_ex(... <def_file>): exports listed in a .def file (EXPORTS section,
@@ -32,14 +35,27 @@ function(build_dll_ex LIB FILENAME EXTENSION UID1 UID2 UID3 LIBS def_file)
   else()
     set(_exp "--export-all")
   endif()
-  separate_arguments(_libs NATIVE_COMMAND "${LIBS}")
-  # target name as before (<file>.<ext>); like the previous version it always relinks
+  # LIBS is a CMake list, passed on as separate arguments like before
+  set(_libs ${LIBS})
+  # The previous version linked in six steps, one target each (dlltool, ld, dlltool, dlltool, ld,
+  # petran).  The link is a single step now, but the old target names stay available because
+  # projects add dependencies between them; they are empty and chained in the old order.
+  set(_prev ${LIB})
+  foreach(_step _tmp.exp .bas .exp _tmp.lib .map)
+    add_custom_target(${FILENAME}${_step})
+    add_dependencies(${FILENAME}${_step} ${_prev})
+    set(_prev ${FILENAME}${_step})
+  endforeach()
+  # target name as before (<file>.<ext>); like the previous version it always relinks.
+  # The import library keeps its old name <file>_tmp.lib: <file>.lib is usually the static
+  # library of the DLL's own code (LIB and FILENAME are often the same).
   add_custom_target(${FILENAME}.${EXTENSION} ALL
     COMMAND "${NGAGE_CC}" --dll ${_exp} "--uid1=${UID1}" "--uid2=${UID2}" "--uid3=${UID3}"
             "--dll-name=${FILENAME}[${UID3}].${EXTENSION}"
             --whole-archive "$<TARGET_FILE:${LIB}>" --no-whole-archive ${_libs}
-            -o "${_out}" --implib "${CMAKE_CURRENT_BINARY_DIR}/${FILENAME}.lib"
+            -o "${_out}" --implib "${CMAKE_CURRENT_BINARY_DIR}/${FILENAME}_tmp.lib"
     DEPENDS ${LIB} VERBATIM)
+  add_dependencies(${FILENAME}.${EXTENSION} ${_prev})
 endfunction()
 
 function(pack_assets resource_dir resources)
