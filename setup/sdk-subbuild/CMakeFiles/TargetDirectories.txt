@@ -1,0 +1,3 @@
+C:/Development/Projects/ng-toolchain/setup/sdk-subbuild/CMakeFiles/sdk-populate.dir
+C:/Development/Projects/ng-toolchain/setup/sdk-subbuild/CMakeFiles/ALL_BUILD.dir
+C:/Development/Projects/ng-toolchain/setup/sdk-subbuild/CMakeFiles/ZERO_CHECK.dir

@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "python"))
+from ngage.driver import main_cc
+r = main_cc()
+sys.exit(r if isinstance(r, int) else 0)

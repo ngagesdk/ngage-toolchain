@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""ngage-llvm test suite.  Requires a configured toolchain (ngage-setup).
+
+    python3 tests/run_tests.py [-k pattern]
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(ROOT, "python"))
+BIN = os.path.join(ROOT, "bin")
+EXE = ".exe" if os.name == "nt" else ""
+
+from ngage import e32image, gcc2mangle, gcc2asm  # noqa: E402
+from ngage.config import Config  # noqa: E402
+
+RESULTS = []
+
+
+def test(fn):
+    RESULTS.append(fn)
+    return fn
+
+
+def run(cmd, **kw):
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    if r.returncode:
+        raise AssertionError("command failed: %s\n%s" % (" ".join(cmd), r.stdout.decode(errors="replace")[-3000:]))
+    return r.stdout.decode(errors="replace")
+
+
+def tool(n):
+    return os.path.join(BIN, n + EXE)
+
+
+def disasm(elf, func):
+    cfg = Config()
+    out = run([cfg.tool("llvm-objdump"), "-d", "--triple=armv4t-none-eabi", elf])
+    m = re.search(r"<%s>:\n(.*?)(?:\n\n|\Z)" % re.escape(func), out, re.S)
+    return m.group(1) if m else ""
+
+
+# --------------------------------------------------------------------------- unit tests
+
+@test
+def gcc2_demangler():
+    cases = {
+        "GetRegister__6RDebugG9TThreadIdiRUi": ("func", "RDebug", ["TThreadId", "int", "unsigned int &"]),
+        "Start__20CUserActivityManagerG20TTimeIntervalSecondsG9TCallBackT2":
+            ("func", "CUserActivityManager", ["TTimeIntervalSeconds", "TCallBack", "TCallBack"]),
+        "__opP7HBufC16__CQ217CSharedDataString6TProxy": ("conv", "CSharedDataString::TProxy", []),
+        "_._5CBase": ("dtor", "CBase", []),
+        "Sqrt__4MathRdRCd": ("func", "Math", ["double &", "const double &"]),
+        "Format__6TDes16Gt11TRefByValue1ZC7TDesC16e": ("func", "TDes16", ["TRefByValue<const TDesC16>"]),
+        "__10TBufBase16PCUsi": ("ctor", "TBufBase16", ["const unsigned short *", "int"]),
+    }
+    for sym, (kind, scope, params) in cases.items():
+        r = gcc2mangle.demangle(sym)
+        assert r["kind"] == kind, (sym, r)
+        assert gcc2mangle.qual_name(r["scope"]) == scope, (sym, r)
+        assert [gcc2mangle.render_type(p) for p in r["params"]] == params, (sym, [gcc2mangle.render_type(p) for p in r["params"]])
+    assert gcc2mangle.demangle("memcpy") is None
+
+
+@test
+def gcc2asm_translation():
+    src = '\t.section .rdata$__vt_4CFoo,"w"\n\t.linkonce same_size\n\tldmeqea fp, {r4, fp, sp, pc}\n' \
+          '\tldrneb r0, [r1]\n\taddeqs r0, r0, #1\n\tbl __adddf3\n\t.def X; .scl 2; .type 32; .endef\n'
+    out = gcc2asm.translate(src)
+    assert '.section .rodata.__vt_4CFoo,"aG",%progbits,__vt_4CFoo,comdat' in out, out
+    assert "ldmeaeq fp" in out and "ldrbne r0" in out and "addseq r0" in out, out
+    assert "bl __ngage_fpa_adddf3" in out and ".def" not in out, out
+
+
+@test
+def e32_uid_checksum():
+    # value from a PETRAN-produced image (esidplay.exe: UIDs 1000007a 0 0)
+    assert e32image.uid_checksum(0x1000007A, 0, 0) == 0x045AC39E
+    img = e32image.E32Image()
+    img.uids = (0x1000007A, 0x100039CE, 0x10005678)
+    img.code = b"\0" * 64
+    img.text_size = 60
+    img.imports = [("EUSER[100039e5].DLL", [1])]
+    img.code = b"\0" * 60 + b"\x01\0\0\0\0\0\0\0"
+    buf = img.to_bytes()
+    assert e32image.verify(buf) == [], e32image.verify(buf)
+
+
+@test
+def petran_reference_images():
+    """E32 writer reproduces PETRAN byte-for-byte (needs PETRAN's test data)."""
+    d = os.environ.get("NGAGE_PETRAN_TESTDATA")
+    if not d:
+        return "skipped (set NGAGE_PETRAN_TESTDATA to petran-1.0.0/test)"
+    for f in ("esidplay.exe.ref", "snus.exe.ref"):
+        buf = open(os.path.join(d, f), "rb").read()
+        img = e32image.parse(buf)
+        h = img["header"]
+        x = e32image.E32Image()
+        x.uids = (h["uid1"], h["uid2"], h["uid3"])
+        x.flags, x.code, x.text_size, x.data = h["flags"], img["code"], h["text_size"], img["data"]
+        x.bss_size, x.entry, x.code_base, x.data_base = h["bss_size"], h["entry"], h["code_base"], h["data_base"]
+        x.heap_min, x.heap_max, x.stack, x.priority = h["heap_min"], h["heap_max"], h["stack"], h["priority"]
+        x.imports = img["imports"]
+        x.code_relocs = [o for o, _ in img["code_relocs"]]
+        x.data_relocs = [o for o, _ in img["data_relocs"]]
+        x.version = (h["ver_major"], h["ver_minor"], h["ver_build"])
+        x.timestamp = h["time"]
+        assert x.to_bytes() == buf, f
+
+
+@test
+def fixmath_host():
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not cc:
+        return "skipped (no host C compiler)"
+    with tempfile.TemporaryDirectory() as td:
+        exe = os.path.join(td, "t")
+        run([cc, "-O1", "-I", os.path.join(ROOT, "include"), os.path.join(ROOT, "tests", "host", "test_fixmath.c"),
+             os.path.join(ROOT, "runtime", "fixmath", "fixmath.c"), "-lm", "-o", exe])
+        out = run([exe])
+        assert "all fixmath tests passed" in out, out
+
+
+# --------------------------------------------------------------------------- toolchain tests
+
+@test
+def import_library_names():
+    cfg = Config()
+    out = run([cfg.tool("llvm-nm"), "--defined-only", os.path.join(cfg.implib_dir, "euser.a")])
+    names = set(l.split()[-1] for l in out.splitlines() if l.strip())
+    for n in ("After__4UserG27TTimeIntervalMicroSeconds32", "_ZN4User5AfterE27TTimeIntervalMicroSeconds32", "_ZN10TBufBase16C1Ei", "_ZN10TBufBase16C2Ei",
+              "_ZN5CBaseD0Ev", "_ZN5CBaseD1Ev", "_ZN5CBaseD2Ev", "_ZN4Math4SqrtERdRKd", "memset"):
+        assert n in names, n
+
+
+@test
+def sdk_helpers_do_not_shadow_runtime():
+    """EUSER exports GCC2's libgcc (FPA-order doubles); clang code must get compiler-rt."""
+    cfg = Config()
+    out = run([cfg.tool("llvm-nm"), "--defined-only", os.path.join(cfg.implib_dir, "euser.a")])
+    names = set(l.split()[-1] for l in out.splitlines() if l.strip())
+    for n in ("__adddf3", "__truncdfsf2", "__fixdfsi", "__divsi3", "__muldi3"):
+        assert n not in names, n
+        assert "__ngage_sdk" + n in names, n
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "d.c")
+        open(src, "w").write("double g; int main(int c, char **v) { g = g * 1.5 + c; return (int)g; }\n")
+        out = os.path.join(td, "d.exe")
+        run([tool("ngage-cc"), "-O2", src, "-o", out])
+        dis = run([cfg.tool("llvm-objdump"), "-d", "--triple=armv4t-none-eabi", out + ".elf"])
+        m = re.search(r"<__muldf3>:\n(.*?)\n\n", dis, re.S)
+        assert m and "ldr\tr12, [r12]" not in m.group(1).replace("ip,", "r12,"), "__muldf3 resolved to an SDK import stub"
+
+
+@test
+def fpa_thunk():
+    cfg = Config()
+    out = run([cfg.tool("llvm-objdump"), "-d", "--triple=armv4t-none-eabi", os.path.join(cfg.implib_dir, "euser.a")])
+    m = re.search(r"<_ZN4Math4SqrtERdRKd>:\n(.*?)\n\n", out, re.S)
+    assert m, "no thunk for Math::Sqrt"
+    body = m.group(1)
+    # saves registers, swaps both doubles before and after the call
+    assert "push" in body or "stmdb" in body
+    assert len(re.findall(r"ldr\s+(r12|ip), \[r4\]", body)) == 2, body
+    assert len(re.findall(r"ldr\s+(r12|ip), \[r5\]", body)) == 2, body
+
+
+@test
+def build_c_exe():
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "m.c")
+        open(src, "w").write('#include <string.h>\nstatic char b[8]; int g = 3;\n'
+                             'int main(int c, char **v) { memset(b, 1, 8); return b[2] + g + c; }\n')
+        out = os.path.join(td, "m.exe")
+        run([tool("ngage-cc"), "-O2", src, "-o", out, "--uid3=0x10001234"])
+        buf = open(out, "rb").read()
+        assert e32image.verify(buf) == []
+        img = e32image.parse(buf)
+        assert img["header"]["uid3"] == 0x10001234
+        assert img["imports"][0][0] == "EUSER[100039e5].DLL"
+        assert img["header"]["data_size"] >= 4
+
+
+@test
+def build_cxx_exe_sdk_api():
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "a.cpp")
+        open(src, "w").write(r'''
+#include <e32base.h>
+#include <e32math.h>
+#include <f32file.h>
+#include <ngage/symbian.h>
+static TInt RunL() { RFs fs; User::LeaveIfError(fs.Connect()); TBuf<32> b; b.Copy(_L("x")); b.AppendNum(7);
+  TReal r, x = 2.0; Math::Sqrt(r, x); fs.Close(); return b.Length() + (TInt)r; }
+GLDEF_C TInt E32Main() { CTrapCleanup* c = CTrapCleanup::New(); TInt r = 0; TRAPD(e, r = RunL());
+  ngage::Delete(c); return e ? e : r; }
+''')
+        out = os.path.join(td, "a.exe")
+        log = run([tool("ngage-c++"), "-O2", "-Werror=deprecated-declarations", src, "-lefsrv", "-o", out])
+        buf = open(out, "rb").read()
+        assert e32image.verify(buf) == []
+        dlls = [d for d, _ in e32image.parse(buf)["imports"]]
+        assert "EFSRV[100039e4].DLL" in dlls and "EUSER[100039e5].DLL" in dlls, dlls
+
+
+@test
+def cbase_delete_warning():
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "w.cpp")
+        open(src, "w").write("#include <e32base.h>\nvoid f(CTrapCleanup* c) { delete c; }\n")
+        r = subprocess.run([tool("ngage-c++"), "-c", src, "-o", os.path.join(td, "w.o")],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert b"ngage::Delete" in r.stdout, r.stdout
+
+
+@test
+def build_gcc2_app():
+    cfg = Config()
+    if not os.path.exists(cfg.gcc2_cc1plus):
+        return "skipped (GCC2 backend not installed)"
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "app.cpp")
+        open(src, "w").write(r'''
+#include <e32base.h>
+class CTicker : public CActive {
+public:
+  CTicker() : CActive(EPriorityStandard) { CActiveScheduler::Add(this); }
+  ~CTicker() { Cancel(); }
+  void RunL() { iCount++; }
+  void DoCancel() {}
+  TInt iCount;
+};
+GLDEF_C TInt E32Main() { CTicker* t = new CTicker; TInt c = t->iCount; delete t; return c; }
+''')
+        out = os.path.join(td, "app.exe")
+        run([tool("ngage-g++2"), "-O2", src, "-o", out])
+        buf = open(out, "rb").read()
+        assert e32image.verify(buf) == []
+        elf = out + ".elf"
+        # GCC2 vtable: two header words then the single-slot destructor
+        cfgo = run([cfg.tool("llvm-readelf"), "-s", elf])
+        assert "__vt_7CTicker" in cfgo, "GCC2 vtable symbol missing"
+
+
+@test
+def static_library_nrenderer():
+    """SDK static library compiled by GCC2 (NRenderer.lib), used from GCC2 and from clang C++."""
+    cfg = Config()
+    if not os.path.exists(os.path.join(cfg.lib_dir, "coff2elf", "nrenderer.a")):
+        return "skipped (NRenderer not converted)"
+    src_text = r'''
+#include <e32base.h>
+#include <NRenderer.h>
+#ifdef __NGAGE_MODERN__
+#include <ngage/symbian.h>
+#define DEL(p) ngage::Delete(p)
+#else
+#define DEL(p) delete p
+#endif
+static TInt Draw() { CNRenderer* r = CNRenderer::NewL(); r->BeginScene(); r->Clear(0x1234, 0);
+  TInt w = r->Size().iWidth; DEL(r); return w; }
+GLDEF_C TInt E32Main() { CTrapCleanup* c = CTrapCleanup::New(); TInt w = 0; TRAPD(e, w = Draw()); DEL(c);
+  return e ? e : w; }
+'''
+    compilers = [("ngage-c++", "clang")]
+    if os.path.exists(cfg.gcc2_cc1plus):
+        compilers.append(("ngage-g++2", "gcc2"))
+    imports = {}
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "nr.cpp")
+        open(src, "w").write(src_text)
+        for drv, tag in compilers:
+            out = os.path.join(td, "nr_%s.exe" % tag)
+            run([tool(drv), "-O2", src, "-lNRenderer", "-lfbscli", "-lbitgdi", "-lws32", "-o", out])
+            buf = open(out, "rb").read()
+            assert e32image.verify(buf) == [], tag
+            imports[tag] = e32image.parse(buf)["imports"]
+            dis = disasm(out + ".elf", "NewL__10CNRenderer")
+            assert dis, "%s: NRenderer code not linked" % tag
+    if len(imports) == 2:
+        assert imports["clang"] == imports["gcc2"], imports
+
+
+@test
+def fixed_point_mode_avoids_softfloat():
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "f.c")
+        open(src, "w").write('#include <ngage/real.h>\nngage_real v[16];\n'
+                             'void step(ngage_real dt) { int i; for (i = 0; i < 16; ++i) '
+                             'v[i] += ngage_real_mul(v[i], dt) + NGAGE_REAL(0.5); }\n'
+                             'int main(int c, char **a) { step(NGAGE_REAL(0.25)); return ngage_real_to_int(v[1]); }\n')
+        for flag, expect_calls in (("-ffixed-point", False), ("-fno-fixed-point", True)):
+            out = os.path.join(td, "f%s.exe" % flag)
+            run([tool("ngage-cc"), "-O2", flag, src, "-o", out])
+            body = disasm(out + ".elf", "step")
+            has = bool(re.search(r"bl\s.*<__(add|mul)sf3", body))
+            assert has == expect_calls, (flag, body)
+
+
+def _cmake_build(src, build, extra=()):
+    env = dict(os.environ, NGAGESDK=ROOT.replace(os.sep, "/"))
+    run(["cmake", "-G", "Ninja", "-S", src, "-B", build,
+         "-DCMAKE_TOOLCHAIN_FILE=" + os.path.join(ROOT, "cmake", "ngage-toolchain.cmake")] + list(extra), env=env)
+    run(["cmake", "--build", build], env=env)
+
+
+@test
+def cmake_compat_helpers():
+    """The previous toolchain's CMake helpers keep working (build_resource, build_dll, build_sis, ...)."""
+    if not (shutil.which("cmake") and shutil.which("ninja")):
+        return "skipped (cmake/ninja not found)"
+    with tempfile.TemporaryDirectory() as td:
+        _cmake_build(os.path.join(ROOT, "tests", "cmake-compat"), td)
+        for f in ("compat.exe", "helloworld.rsc", "helloworld.rsg", "mylib.dll", "mylib.lib", "compat.sis"):
+            assert os.path.exists(os.path.join(td, f)), f
+        assert e32image.verify(open(os.path.join(td, "mylib.dll"), "rb").read()) == []
+        assert e32image.parse(open(os.path.join(td, "mylib.dll"), "rb").read())["header"]["export_count"] == 2
+
+
+@test
+def example_projects():
+    """Every project in projects/ builds unchanged through the CMake toolchain file."""
+    if not (shutil.which("cmake") and shutil.which("ninja")):
+        return "skipped (cmake/ninja not found)"
+    cfg = Config()
+    built, skipped = [], []
+    for p in sorted(os.listdir(os.path.join(ROOT, "projects"))):
+        src = os.path.join(ROOT, "projects", p)
+        # skip editor folders and separate repositories checked out inside projects/
+        if p.startswith(".") or not os.path.isfile(os.path.join(src, "CMakeLists.txt")) or \
+                os.path.exists(os.path.join(src, ".git")):
+            continue
+        text = open(os.path.join(src, "CMakeLists.txt")).read()
+        if "SDL3" in text and not cfg.extras:
+            skipped.append(p)
+            continue
+        with tempfile.TemporaryDirectory() as td:
+            _cmake_build(src, td, ["-DCMAKE_PREFIX_PATH=" + os.path.join(ROOT, "sdk", "extras", "lib", "cmake"),
+                                   "-DBUILD_CI_WORKFLOW=ON"])
+            outs = [f for f in os.listdir(td) if f.endswith((".exe", ".app"))]
+            assert outs, p
+            for f in outs:
+                assert e32image.verify(open(os.path.join(td, f), "rb").read()) == [], (p, f)
+        built.append(p)
+    return "built %s%s" % (", ".join(built), "; skipped (no SDL3): " + ", ".join(skipped) if skipped else "")
+
+
+def main():
+    pat = sys.argv[sys.argv.index("-k") + 1] if "-k" in sys.argv else None
+    failed = 0
+    for fn in RESULTS:
+        if pat and pat not in fn.__name__:
+            continue
+        try:
+            note = fn()
+            print("PASS  %s%s" % (fn.__name__, "  [%s]" % note if note else ""))
+        except Exception as e:  # noqa: BLE001
+            failed += 1
+            print("FAIL  %s: %s" % (fn.__name__, str(e)[:2000]))
+    print("%d failed" % failed if failed else "all tests passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
