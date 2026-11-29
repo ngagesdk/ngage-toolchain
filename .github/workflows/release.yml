@@ -29,12 +29,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Host tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake bison
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake bison libtinfo5
 
       - name: LLVM ${{ env.LLVM_VERSION }} (bundled into the package)
         run: |
           curl -sSL -o llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/clang+llvm-${LLVM_VERSION}-x86_64-linux-gnu-ubuntu-18.04.tar.xz
           mkdir -p "$RUNNER_TEMP/llvm" && tar xf llvm.tar.xz -C "$RUNNER_TEMP/llvm" --strip-components=1
+          cp -L /usr/lib/x86_64-linux-gnu/libtinfo.so.5 "$RUNNER_TEMP/llvm/lib/"
+          "$RUNNER_TEMP/llvm/bin/clang" --version
           echo "LLVM_DIR=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
 
       - name: Legacy sources
