@@ -164,7 +164,7 @@ def convert_static_libs(cfg, verbose=False):
 
 
 LAUNCHER_COMMANDS = ("ngage-cc", "ngage-c++", "ngage-g++2", "ngage-gcc2", "ngage-rcomp", "ngage-elf2e32",
-                     "ngage-implib", "ngage-coff2elf", "ngage-sdkfix", "ngage-setup")
+                     "ngage-implib", "ngage-coff2elf", "ngage-sdkfix", "ngage-setup", "ngage-png2mbm")
 
 
 def build_windows_launchers(cfg, verbose=False):

@@ -52,6 +52,7 @@ set(NGAGE_CXX   "${NGAGESDK_ROOT}/bin/ngage-c++${_ngage_x}")
 set(NGAGE_GCC2  "${NGAGESDK_ROOT}/bin/ngage-g++2${_ngage_x}")
 set(NGAGE_GCC2C "${NGAGESDK_ROOT}/bin/ngage-gcc2${_ngage_x}")
 set(NGAGE_RCOMP "${NGAGESDK_ROOT}/bin/ngage-rcomp${_ngage_x}")
+set(NGAGE_PNG2MBM "${NGAGESDK_ROOT}/bin/ngage-png2mbm${_ngage_x}")
 
 # --- options ------------------------------------------------------------------
 # C++ backend: "gcc2" (default) compiles C++ with the original Symbian compiler

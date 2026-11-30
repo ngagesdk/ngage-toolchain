@@ -6,6 +6,7 @@
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -74,6 +75,38 @@ def gcc2asm_translation():
     assert '.section .rodata.__vt_4CFoo,"aG",%progbits,__vt_4CFoo,comdat' in out, out
     assert "ldmeaeq fp" in out and "ldrbne r0" in out and "addseq r0" in out, out
     assert "bl __ngage_fpa_adddf3" in out and ".def" not in out, out
+
+
+@test
+def png2mbm_matches_bmconv():
+    # kagekero's icons: bmconv /c24 + /c8 mask BMPs vs the same images as RGBA PNGs
+    data = os.path.join(ROOT, "tests", "data", "png2mbm")
+    ref = open(os.path.join(data, "icons-bmconv.mbm"), "rb").read()
+    pngs = [os.path.join(data, "icon42x29.png"), os.path.join(data, "icon44x44.png")]
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "icons.mbm")
+        run([sys.executable, os.path.join(ROOT, "bin", "ngage-png2mbm"), "-o", out] + pngs)
+        assert open(out, "rb").read() == ref, "output differs from bmconv"
+        if os.path.exists(tool("ngage-png2mbm")) and EXE:
+            out2 = os.path.join(td, "icons2.mbm")
+            run([tool("ngage-png2mbm"), "-o", out2] + pngs)
+            assert open(out2, "rb").read() == ref
+        run([sys.executable, os.path.join(ROOT, "bin", "ngage-png2mbm"), "--fit", "42x29,44x44",
+             "-o", out, pngs[1]])
+        mbm = open(out, "rb").read()
+        trailer = struct.unpack("<I", mbm[16:20])[0]
+        n = struct.unpack("<I", mbm[trailer:trailer + 4])[0]
+        offs = struct.unpack("<%dI" % n, mbm[trailer + 4:trailer + 4 + 4 * n])
+        dims = [struct.unpack("<4x4x2i8x4i", mbm[o:o + 40]) for o in offs]
+        assert [d[:3] for d in dims] == [(42, 29, 24), (42, 29, 8), (44, 44, 24), (44, 44, 8)], dims
+    # RLE round trips, including runs and literals longer than 128
+    from ngage import png2mbm
+    for buf in (bytes(range(200)) + b"\0" * 2000, b"\1\1\2" * 50 + bytes(range(256))):
+        c = png2mbm.compress_byte_data(buf)
+        assert c is None or png2mbm.decompress(c, 1, len(buf)) == buf
+    for buf in (b"".join(bytes((i, 0, 0)) for i in range(200)) + b"\1\1\1" * 2000, b"\7\8\9" * 300):
+        c = png2mbm.compress_24bit_data(buf)
+        assert c is None or png2mbm.decompress(c, 3, len(buf)) == buf
 
 
 @test
