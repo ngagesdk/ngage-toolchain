@@ -49,11 +49,21 @@ PATCHES = {
         ("#ifdef __MARM__\n#define __DOUBLE_WORDS_SWAPPED__",
          "#if defined(__MARM__) && !defined(__NGAGE_MODERN__)\n#define __DOUBLE_WORDS_SWAPPED__"),
     ],
+    # wchar_t is a keyword in C++: the unguarded typedef breaks every clang C++
+    # file that includes a libc header. With -fshort-wchar the built-in type has
+    # the same size and signedness (16-bit unsigned), so C and C++ still agree.
+    # C and the GCC2 backend keep the original typedef.
+    "libc/stddef.h": [
+        ("typedef unsigned short int wchar_t;",
+         "#if !(defined(__cplusplus) && defined(__NGAGE_MODERN__))\n"
+         "typedef unsigned short int wchar_t;\n"
+         "#endif"),
+    ],
 }
 
 
 # bump when PATCHES change: existing overlays are regenerated
-OVERLAY_VERSION = 2
+OVERLAY_VERSION = 3
 
 
 def _read(p):
@@ -67,13 +77,23 @@ def _write(p, s):
         f.write(s.replace("\r\n", "\n").encode("latin-1"))
 
 
+def _find_ci(root, relpath):
+    """Resolve 'dir/file.h' under root, matching each component case-insensitively."""
+    cur = root
+    for part in relpath.split("/"):
+        if not os.path.isdir(cur):
+            return None
+        match = [n for n in os.listdir(cur) if n.lower() == part.lower()]
+        if not match:
+            return None
+        cur = os.path.join(cur, match[0])
+    return cur if os.path.isfile(cur) else None
+
+
 def patch_headers(include_dir, overlay_include):
     patched = {}
     for name, edits in PATCHES.items():
-        src = None
-        for n in os.listdir(include_dir):
-            if n.lower() == name.lower():
-                src = os.path.join(include_dir, n)
+        src = _find_ci(include_dir, name)
         if not src:
             continue
         s = _read(src).replace("\r\n", "\n")
@@ -81,7 +101,7 @@ def patch_headers(include_dir, overlay_include):
             if old not in s:
                 raise RuntimeError("sdkfix: patch for %s does not apply (%r)" % (name, old[:40]))
             s = s.replace(old, new, 1)
-        dst = os.path.join(overlay_include, name)
+        dst = os.path.join(overlay_include, *name.split("/"))
         _write(dst, s)
         patched[src] = dst
     return patched
