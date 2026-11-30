@@ -75,7 +75,8 @@ def build_runtime(cfg, verbose=False):
         archive("libngage_m.a", [cc(os.path.join(rt, "m", "libm_euser.c"), os.path.join(td, "libm.o"),
                                     ["-fno-builtin", "-Wno-incompatible-library-redeclaration"])])
         shutil.copy(os.path.join(lib, "libngage_m.a"), os.path.join(lib, "libm.a"))  # -lm
-        archive("libngage_gcc2.a", [cc(os.path.join(rt, "gcc2shim", "fpa_shims.S"), os.path.join(td, "fpa.o"))])
+        archive("libngage_gcc2.a", [cc(os.path.join(rt, "gcc2shim", "fpa_shims.S"), os.path.join(td, "fpa.o")),
+                                    cc(os.path.join(rt, "gcc2shim", "gccmain.S"), os.path.join(td, "gccmain.o"))])
         crt_src = os.path.join(ROOT, "third_party", "compiler-rt")
         objs = []
         for b in BUILTINS:
