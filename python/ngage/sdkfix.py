@@ -49,6 +49,25 @@ PATCHES = {
         ("#ifdef __MARM__\n#define __DOUBLE_WORDS_SWAPPED__",
          "#if defined(__MARM__) && !defined(__NGAGE_MODERN__)\n#define __DOUBLE_WORDS_SWAPPED__"),
     ],
+    # The SDK's va_start/va_arg walk the stack from the address of the last
+    # named argument, which only matches the GCC2 calling sequence. clang
+    # spills named arguments elsewhere, so use its builtins. Under APCS the
+    # builtin va_list is a plain pointer into the argument area, so ESTLIB's
+    # v*printf functions still receive what they expect.
+    "libc/stdarg_e.h": [
+        ("typedef char* __e32_va_list;\n#define va_start(ap,pn)",
+         "#if defined(__NGAGE_MODERN__)\n"
+         "typedef __builtin_va_list __e32_va_list;\n"
+         "#define va_start(ap,pn) __builtin_va_start(ap,pn)\n"
+         "#define va_arg(ap,type) __builtin_va_arg(ap,type)\n"
+         "#define va_end(ap) __builtin_va_end(ap)\n"
+         "#define va_copy(d,s) __builtin_va_copy(d,s)\n"
+         "#define __va_copy(d,s) __builtin_va_copy(d,s)\n"
+         "#else\n"
+         "typedef char* __e32_va_list;\n#define va_start(ap,pn)"),
+        ("#define va_end(ap) (ap=0,(void)0)\n",
+         "#define va_end(ap) (ap=0,(void)0)\n#endif\n"),
+    ],
     # wchar_t is a keyword in C++: the unguarded typedef breaks every clang C++
     # file that includes a libc header. With -fshort-wchar the built-in type has
     # the same size and signedness (16-bit unsigned), so C and C++ still agree.
@@ -63,7 +82,7 @@ PATCHES = {
 
 
 # bump when PATCHES change: existing overlays are regenerated
-OVERLAY_VERSION = 3
+OVERLAY_VERSION = 4
 
 
 def _read(p):

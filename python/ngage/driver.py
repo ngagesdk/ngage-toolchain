@@ -246,7 +246,17 @@ def sdk_overlay_flags(cfg):
         return []
     if os.name == "nt":
         inc = os.path.join(os.path.dirname(cfg.vfs), "include")
-        return ["-isystem", inc] if os.path.isdir(inc) else []
+        if not os.path.isdir(inc):
+            return []
+        flags = ["-isystem", inc]
+        # Patched headers that live in an SDK include *subdirectory* that is itself
+        # on the search path (libc/stddef.h, reached as <stddef.h> from libc/string.h)
+        # must be searched by that bare name too, ahead of the SDK's own directory.
+        for sub in ("libc",):
+            d = os.path.join(inc, sub)
+            if os.path.isdir(d):
+                flags += ["-isystem", d]
+        return flags
     return ["-ivfsoverlay", cfg.vfs]
 
 
@@ -295,6 +305,14 @@ def user_vfs(o, src):
     return ["-ivfsoverlay", path]
 
 
+def cxx20_or_later(std):
+    """True for -std=c++20/gnu++20 and newer (incl. 2a, 23, 2b, 26, 2c)."""
+    if not std or "++" not in std:
+        return False
+    v = std.split("++", 1)[1]
+    return v in ("2a", "2b", "2c") or (v.isdigit() and v not in ("98", "03", "11", "14", "17") and int(v) >= 20)
+
+
 def common_clang_flags(cfg, o, lang):
     f = list(TARGET_FLAGS)
     f.append("-mthumb" if o.thumb else "-marm")
@@ -302,8 +320,12 @@ def common_clang_flags(cfg, o, lang):
     if lang in ("c++", "c++-header"):
         f += ["-nostdinc++", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-D__wchar_t=wchar_t"]
         if o.sdk_compat:
-            f += ["-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing",
+            f += ["-fms-extensions", "-fms-compatibility",
                   "-Wno-microsoft", "-Wno-ignored-attributes", "-Wno-nonportable-include-path"]
+            # deprecated (and warned about) from C++20 on, where clang parses
+            # templates the standard way anyway
+            if not cxx20_or_later(o.std):
+                f.append("-fdelayed-template-parsing")
     if lang in ("c", "c-header"):
         # code written for the previous GCC 4.6.4 C compiler relies on these being warnings
         f += ["-fdeclspec", "-Wno-ignored-attributes", "-Wno-error=implicit-function-declaration",
