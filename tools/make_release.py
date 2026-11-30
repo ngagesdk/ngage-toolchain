@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(ROOT, "python"))
 LLVM_TOOLS = ["clang", "clang++", "ld.lld", "lld", "llvm-mc", "llvm-ar", "llvm-objdump", "llvm-nm", "llvm-readelf",
               "llvm-readobj", "llvm-objcopy", "llvm-strip"]
 COMMANDS = ["ngage-cc", "ngage-c++", "ngage-g++2", "ngage-gcc2", "ngage-rcomp", "ngage-elf2e32", "ngage-implib",
-            "ngage-coff2elf", "ngage-sdkfix", "ngage-setup"]
+            "ngage-coff2elf", "ngage-sdkfix", "ngage-setup", "ngage-png2mbm"]
 
 # parts of the Nokia SDK that the new toolchain replaces or cannot use
 SDK_PRUNE = [

@@ -95,6 +95,9 @@ function(build_aif source_dir basename UID3)
     WORKING_DIRECTORY ${source_dir}
     COMMAND "${SDK_ROOT}/tools/genaif${_ngx}" -u ${UID3} ${source_dir}/${basename}.aifspec
             ${CMAKE_CURRENT_BINARY_DIR}/${basename}.aif)
+  if(TARGET ${basename}.mbm)
+    add_dependencies(${basename}.aif ${basename}.mbm)   # icons made by build_mbm()
+  endif()
 endfunction()
 
 function(build_sis source_dir basename)
@@ -134,6 +137,38 @@ endfunction()
 # backend even when NGAGE_CXX_BACKEND=clang.
 function(ngage_gcc2_sources)
   set_property(SOURCE ${ARGN} APPEND PROPERTY COMPILE_OPTIONS "--gcc2")
+endfunction()
+
+# build_mbm(<source dir> <basename> <png>... [FIT <WxH>...] [NO_MASK])
+# Converts PNGs (with alpha) to <source dir>/<basename>.mbm: per PNG a 24-bit
+# colour bitmap and an 8-bit mask, in the order given.  For application icons
+# pass one PNG per size (42x29 and 44x44); FIT makes those sizes from a single
+# PNG instead.  Relative PNG paths are taken from <source dir>.  The .mbm is
+# written next to the .aifspec that names it; call build_mbm() before
+# build_aif() with the same arguments and the AIF is built after it.
+function(build_mbm source_dir basename)
+  cmake_parse_arguments(A "NO_MASK" "" "FIT" ${ARGN})
+  set(_out "${source_dir}/${basename}.mbm")
+  set(_pngs)
+  foreach(_p ${A_UNPARSED_ARGUMENTS})
+    get_filename_component(_p "${_p}" ABSOLUTE BASE_DIR "${source_dir}")
+    list(APPEND _pngs "${_p}")
+  endforeach()
+  if(NOT _pngs)
+    message(FATAL_ERROR "build_mbm(${basename}): no PNG files given")
+  endif()
+  set(_opts)
+  if(A_FIT)
+    string(REPLACE ";" "," _fit "${A_FIT}")
+    list(APPEND _opts --fit "${_fit}")
+  endif()
+  if(A_NO_MASK)
+    list(APPEND _opts --no-mask)
+  endif()
+  add_custom_command(OUTPUT "${_out}"
+    COMMAND "${NGAGE_PNG2MBM}" ${_opts} -o "${_out}" ${_pngs}
+    DEPENDS ${_pngs} VERBATIM)
+  add_custom_target(${basename}.mbm ALL DEPENDS "${_out}")
 endfunction()
 
 # ngage_resource(<target> <rss> [UID2 x UID3 y]): .rss -> .rsc + .rsg header

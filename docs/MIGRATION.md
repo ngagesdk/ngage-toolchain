@@ -52,6 +52,24 @@ and SDL3 build without changes.
   and `ngagesdk_entry.o`** are provided by the new runtime; referencing them
   is harmless.
 
+## Application icons from PNG
+
+The AIF icon file no longer has to be four BMPs in bmconv's exact format.
+`ngage-png2mbm` turns PNGs with an alpha channel into the `.mbm` that
+`genaif` reads: per PNG a 24-bit colour bitmap and an 8-bit mask made from
+the alpha channel, in the order given. Draw one PNG per icon size:
+
+```cmake
+build_mbm(${CMAKE_CURRENT_SOURCE_DIR}/res kagekero icon42x29.png icon44x44.png)
+build_aif(${CMAKE_CURRENT_SOURCE_DIR}/res kagekero 0x1badc0de)
+```
+
+`build_mbm()` writes `res/kagekero.mbm` next to the `.aifspec` and the AIF is
+built after it. With a single larger PNG, `FIT 42x29 44x44` scales it down to
+both sizes (fine for photos, softer than hand-drawn pixel art). On the command
+line: `ngage-png2mbm -o kagekero.mbm icon42x29.png icon44x44.png`. For the
+same images the output is byte-identical to bmconv's.
+
 ## Removed from the package
 
 The Cygwin GCC 2.95 (`sdk/sdk/6.1/Shared/EPOC32/gcc`), GCC 4.6.4

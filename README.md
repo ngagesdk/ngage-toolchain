@@ -15,6 +15,8 @@ Existing projects build unchanged, but under the hood:
 * One download, no setup step: SDK, SDL3, SDL3_mixer, LLVM and (on Windows)
   Python are included.
 * Fixed-point arithmetic by default.
+* Application icons from PNG (`ngage-png2mbm`, `build_mbm()`), no
+  hand-made BMP pairs.
 * Runs on Windows and Linux.
 
 ## Install

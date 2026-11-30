@@ -11,6 +11,7 @@ COMMANDS = {
     "ngage-g++2": ("ngage.driver", "main_gcc2"),
     "ngage-gcc2": ("ngage.driver", "main_gcc2c"),
     "ngage-rcomp": ("ngage.rcomp", "main"),
+    "ngage-png2mbm": ("ngage.png2mbm", "main"),
     "ngage-elf2e32": ("ngage.elf2e32", "main"),
     "ngage-implib": ("ngage.implib", "main"),
     "ngage-coff2elf": ("ngage.coff2elf", "main"),
