@@ -13,12 +13,15 @@ Steps:
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
 from .config import Config, ROOT, EXE
+
+LLVM_TOOLS = ("clang", "clang++", "ld.lld", "llvm-mc", "llvm-ar")
 
 RT_CFLAGS = ["--target=arm-none-eabi", "-march=armv4t", "-mtune=arm920t", "-mabi=apcs-gnu", "-mfloat-abi=soft",
              "-marm", "-fno-pic", "-ffreestanding", "-fno-builtin", "-ffunction-sections", "-fdata-sections",
@@ -240,17 +243,27 @@ def main(argv=None):
     elif not data.get("llvm_bin") and not os.path.isdir(os.path.join(ROOT, "llvm", "bin")):
         # Remember the LLVM found on PATH now: IDEs such as Visual Studio run the toolchain with a
         # different PATH, where another clang may come first (often without llvm-mc / ld.lld).
+        # Debian/Ubuntu only put versioned names (llvm-mc-21, ...) on PATH: also look in /usr/lib/llvm-N/bin.
         found = shutil.which("clang")
-        if found:
-            d = os.path.dirname(os.path.realpath(found))
-            exe = ".exe" if os.name == "nt" else ""
-            if all(os.path.exists(os.path.join(d, t + exe)) for t in ("ld.lld", "llvm-mc", "llvm-ar")):
+        cands = [os.path.dirname(os.path.realpath(found))] if found else []
+        ver = lambda d: int(re.sub(r"\D", "", os.path.basename(os.path.dirname(d))) or 0)
+        cands += sorted(glob.glob("/usr/lib/llvm-*/bin"), key=ver, reverse=True)
+        exe = ".exe" if os.name == "nt" else ""
+        for d in cands:
+            if all(os.path.exists(os.path.join(d, t + exe)) for t in LLVM_TOOLS):
                 data["llvm_bin"] = d
+                break
     if a.gcc2_cc1plus:
         data["gcc2_cc1plus"] = os.path.abspath(a.gcc2_cc1plus)
     if data:
         json.dump(data, open(cfgp, "w"), indent=1)
     cfg = Config()
+    missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
+    if missing:
+        print("ngage-setup: LLVM tools not found: %s\n"
+              "  Install a full LLVM (Debian/Ubuntu: apt install clang lld llvm) or pass --llvm-bin DIR."
+              % ", ".join(missing), file=sys.stderr)
+        return 1
     print("[1/6] runtime libraries")
     build_windows_launchers(cfg, a.verbose)
     build_runtime(cfg, a.verbose)
