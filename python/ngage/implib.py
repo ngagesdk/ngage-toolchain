@@ -19,6 +19,7 @@ what a program uses.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -351,9 +352,16 @@ def main(argv=None):
     ap.add_argument("libs", nargs="*", help="only convert these (basename, e.g. euser.lib)")
     a = ap.parse_args(argv)
 
+    from .config import Config
+    cfg = Config()
+    if a.llvm_bin:
+        cfg.llvm_bin = a.llvm_bin
+
     def tool(n):
-        p = os.path.join(a.llvm_bin, n) if a.llvm_bin else n
-        return p + (".exe" if os.name == "nt" and not p.endswith(".exe") else "")
+        p = cfg.tool(n)  # llvm_bin, then PATH, then versioned names (llvm-mc-18, ...)
+        if not os.path.isabs(p) and not shutil.which(p):
+            sys.exit("ngage-implib: %s not found; install LLVM (clang, lld, llvm tools) or pass --llvm-bin DIR" % n)
+        return p
 
     os.makedirs(a.out, exist_ok=True)
     extra = ["-ivfsoverlay", a.vfsoverlay] if a.vfsoverlay else []

@@ -105,6 +105,13 @@ class Config:
         found = shutil.which(name)
         if found:
             return found
+        # Debian/Ubuntu: unversioned clang -> /usr/lib/llvm-N/bin/clang; take the other tools from the
+        # same LLVM so versions are not mixed (llvm-mc-22 with clang 21)
+        cc = shutil.which("clang")
+        if cc:
+            p = os.path.join(os.path.dirname(os.path.realpath(cc)), name + EXE)
+            if os.path.exists(p):
+                return p
         # versioned names (Debian/Ubuntu: clang-18 ...)
         for v in range(30, 13, -1):
             f = shutil.which("%s-%d" % (name, v))
