@@ -655,7 +655,8 @@ def ngage_link_debug():
             assert _rsp(sock, b"z0,%x,4" % work) == b"OK"
             sock.sendall(b"$vKill;1#%02x" % (sum(b"vKill;1") & 0xFF))
             sock.close()
-            assert srv.wait(timeout=20) == 0, srv.stdout.read()
+            rc = srv.wait(timeout=20)
+            assert rc == 0, (rc, srv.stdout.read())
         finally:
             if srv.poll() is None:
                 srv.kill()

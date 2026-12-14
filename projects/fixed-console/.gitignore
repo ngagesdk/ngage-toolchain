@@ -8,3 +8,4 @@ CMakeUserPresets.json
 # copies of bin/ngage-link.exe and bin/ngage-gdb.exe for the Visual Studio launch entries
 ngage-link.exe
 ngage-gdb.exe
+ngage-link.sdk
