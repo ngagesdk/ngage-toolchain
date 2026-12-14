@@ -114,6 +114,9 @@ def main(argv=None):
     tools = os.path.join(ROOT, "libexec", "tools")
     if os.path.isdir(tools):
         copy(tools, os.path.join(stage, "libexec", "tools"))
+    gdb = os.path.join(ROOT, "libexec", "gdb")      # ARM gdb from ngage-setup, for on-phone debugging
+    if os.path.isdir(gdb):
+        copy(gdb, os.path.join(stage, "libexec", "gdb"))
     # SDK
     sdk_src = os.path.dirname(cfg.sdk)  # .../sdk (contains 6.1)
     sdk_dst = os.path.join(stage, "sdk", "sdk")

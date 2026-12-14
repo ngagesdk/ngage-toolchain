@@ -2420,11 +2420,11 @@ static int gdb_main(int argc, char **argv)
         fprintf(stderr,
                 "ngage-gdb: no ARM gdb found.\n"
 #ifdef _WIN32
-                "Install the Arm GNU Toolchain (arm-none-eabi) from "
-                "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads,\n"
-                "or put arm-none-eabi-gdb.exe on PATH.\n"
+                "Run bin\\ngage-setup --ngage-link-only (it downloads one), or install the Arm GNU\n"
+                "Toolchain (arm-none-eabi) from https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads\n"
 #else
-                "Install gdb-multiarch (Debian/Ubuntu: sudo apt install gdb-multiarch) or arm-none-eabi-gdb.\n"
+                "Run bin/ngage-setup --ngage-link-only (it downloads one), or install gdb-multiarch\n"
+                "(Debian/Ubuntu: sudo apt install gdb-multiarch).\n"
 #endif
         );
         return 1;

@@ -703,8 +703,9 @@ def link(cfg, o, items):
         stub = os.path.join(cfg.lib_dir, "ngagelink", "ngage_debugstub.lib")
         if os.path.exists(stub):
             cmd += ["--undefined=__ngage_debugstub_start", stub, os.path.join(cfg.implib_dir, "efsrv.a")]
-        elif o.verbose:
-            sys.stderr.write("ngage: no debug stub (%s); run ngage-setup\n" % stub)
+        else:
+            sys.stderr.write("ngage: warning: %s missing, so this Debug build cannot be debugged on the "
+                             "phone; run ngage-setup --ngage-link-only once\n" % stub)
     for d in o.lib_dirs:
         cmd += ["-L", d]
     cmd += o.link_flags
