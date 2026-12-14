@@ -187,7 +187,13 @@ nl_socket tcp_listen_local(int port, char *err, size_t errlen)
         snprintf(err, errlen, "cannot create a socket (%s)", sock_error_text());
         return NL_BAD_SOCKET;
     }
+#ifdef _WIN32
+    /* Windows' SO_REUSEADDR would let a second session listen on the same port, and gdb would
+       reach whichever one Windows picks: insist on having the port alone */
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&one, sizeof one);
+#else
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
+#endif
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons((unsigned short)port);

@@ -2334,13 +2334,39 @@ static int cmd_debug(const options_t *o, int argc, char **argv, const char *args
     {
         char lp[1100];
         snprintf(lp, sizeof lp, "%s.debug.log", argv[0]);
-        dbg_log = fopen(lp, "w");
+        dbg_log = fopen(lp, "a");          /* the IDE may start several sessions: keep them all */
+        if (dbg_log && fseek(dbg_log, 0, SEEK_END) == 0 && ftell(dbg_log) > 4L * 1024 * 1024) {
+            fclose(dbg_log);
+            dbg_log = fopen(lp, "w");
+        }
+        if (dbg_log)
+            fprintf(dbg_log, "\n");
         dlog("ngage-link %s debug %s", NL_VERSION, argv[0]);
     }
     /* listen first: the IDE connects as soon as it sees the ready line */
     lsock = tcp_listen_local(port, err, sizeof err);
-    if (lsock == NL_BAD_SOCKET)
-        die("%s (is another debug session still running?)", err);
+    if (lsock == NL_BAD_SOCKET) {
+        /* most likely an earlier session that the IDE left waiting for gdb: connect as gdb and
+           tell it to stop its program and end, then take the port over */
+        char e2[256];
+        nl_socket old = tcp_connect("127.0.0.1", port, e2, sizeof e2);
+        if (old != NL_BAD_SOCKET) {
+            static const char kill_pkt[] = "$vKill;1#6e";
+            unsigned char c;
+            dlog("port %d busy: asking the earlier session to end", port);
+            sock_send_all(old, kill_pkt, sizeof kill_pkt - 1);
+            while (sock_recv_all(old, &c, 1, 8000) == 0)
+                ;                                      /* until it closes the connection */
+            sock_close(old);
+            {
+                double t1 = now_s();
+                while ((lsock = tcp_listen_local(port, err, sizeof err)) == NL_BAD_SOCKET && now_s() - t1 < 5)
+                    sleep_ms(200);
+            }
+        }
+        if (lsock == NL_BAD_SOCKET)
+            die("%s (is another debug session still running?)", err);
+    }
     link_open(&L, o, 0, NULL, 0);
     if (L.agent < 3)
         die("the agent on the phone is too old to debug: run 'ngage-link setup' to update it");
