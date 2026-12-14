@@ -103,6 +103,13 @@ def main(argv=None):
     gcc2 = os.path.dirname(cfg.gcc2_cc1plus)
     for f in glob.glob(os.path.join(gcc2, "*")):
         copy(f, os.path.join(stage, "libexec", "gcc2", os.path.basename(f)))
+    # ngage-link: native host tool (built by ngage-setup or the release workflow); the phone agent is in lib/
+    link = os.path.join(ROOT, "bin", "ngage-link" + exe)
+    if not os.path.exists(link) or not os.path.exists(os.path.join(ROOT, "lib", "ngagelink", "ngagelink.sis")):
+        print("make_release: bin/ngage-link%s or lib/ngagelink/ngagelink.sis missing: run ngage-setup --ngage-link-only"
+              % exe, file=sys.stderr)
+        return 1
+    copy(link, os.path.join(stage, "bin", "ngage-link" + exe))
     tools = os.path.join(ROOT, "libexec", "tools")
     if os.path.isdir(tools):
         copy(tools, os.path.join(stage, "libexec", "tools"))

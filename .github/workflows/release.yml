@@ -98,6 +98,8 @@ jobs:
           for c in ngage-cc ngage-c++ ngage-g++2 ngage-gcc2 ngage-rcomp ngage-elf2e32 ngage-implib ngage-coff2elf ngage-sdkfix ngage-setup; do
             cp build/ngage-launch.exe bin/$c.exe
           done
+          gcc -std=c99 -O2 -static tools/ngage-link/ngage-link.c tools/ngage-link/bt_common.c \
+              tools/ngage-link/bt_windows.c -lws2_32 -o bin/ngage-link.exe
 
       - name: Setup (SDK, runtime, import and static libraries)
         run: |
@@ -124,6 +126,11 @@ jobs:
           foreach ($t in "rcomp","makesis","bmconv","uidcrc","petran") {
             Copy-Item "sdk/sdk/6.1/Shared/EPOC32/Tools/$t.exe" libexec/tools/
           }
+
+      - name: ngage-link phone agent (lib/ngagelink/ngagelink.sis)
+        run: |
+          & $env:PY -E -s python/ngage/launch.py ngage-setup --ngage-link-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: SDL3 and SDL3_mixer
         run: |

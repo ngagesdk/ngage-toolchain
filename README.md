@@ -18,6 +18,7 @@ Existing projects build unchanged, but under the hood:
 * Application icons from PNG (`ngage-png2mbm`, `build_mbm()`), no
   hand-made BMP pairs.
 * Runs on Windows and Linux.
+* Deploy and run on the phone over Bluetooth (`ngage-link`).
 
 ## Install
 
@@ -49,6 +50,15 @@ ngage_gcc2_sources(ui_glue.cpp)  # code that subclasses SDK classes stays on GCC
 ```
 
 Pass `-DNGAGE_FIXED_POINT=OFF` for conventional floating point.
+
+## Run on a real N-Gage
+
+```sh
+ngage-link setup                          # once: pair and install the agent on the phone
+cmake --build build --target template-run # build, copy over Bluetooth, start, report the exit
+```
+
+See [docs/NGAGE-LINK.md](docs/NGAGE-LINK.md).
 
 See [docs/MIGRATION.md](docs/MIGRATION.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.

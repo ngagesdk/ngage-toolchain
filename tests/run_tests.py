@@ -500,6 +500,67 @@ def example_projects():
     return "built %s%s" % (", ".join(built), "; skipped (no SDL3): " + ", ".join(skipped) if skipped else "")
 
 
+@test
+def ngage_link_agent():
+    """The phone agent builds: a server EXE, a recognizer (boot starter) exporting one function, a SIS."""
+    d = os.path.join(ROOT, "lib", "ngagelink")
+    if not os.path.exists(os.path.join(d, "ngagelink.sis")):
+        if not (shutil.which("cmake") and shutil.which("ninja")):
+            return "skipped (cmake/ninja not found)"
+        raise AssertionError("lib/ngagelink/ngagelink.sis missing: run ngage-setup --ngage-link-only")
+    srv = e32image.parse(open(os.path.join(d, "ngagelinksrv.exe"), "rb").read())
+    rec = e32image.parse(open(os.path.join(d, "ngagelink.mdl"), "rb").read())
+    for f in ("ngagelinksrv.exe", "ngagelink.mdl"):
+        assert e32image.verify(open(os.path.join(d, f), "rb").read()) == [], f
+    assert srv["header"]["uid3"] == 0x0E4E4C00, srv["header"]
+    assert rec["header"]["uid2"] == 0x10003A19 and rec["header"]["export_count"] == 1, rec["header"]
+
+
+@test
+def ngage_link_fake_agent():
+    """ngage-link deploys, skips unchanged files, starts programs and reports panics (fake agent over TCP)."""
+    exe = os.path.join(BIN, "ngage-link" + EXE)
+    if not os.path.exists(exe):
+        return "skipped (bin/ngage-link not built)"
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import fake_ngage_agent
+    with tempfile.TemporaryDirectory() as td:
+        phone = os.path.join(td, "phone")
+        port, _agent = fake_ngage_agent.start(phone, free_kb=2048)
+        env = dict(os.environ, NGAGE_LINK_TRANSPORT="tcp:127.0.0.1:%d" % port)
+        app = os.path.join(td, "hello.app")
+        with open(app, "wb") as f:
+            f.write(os.urandom(100000))
+        with open(os.path.join(td, "hello.rsc"), "wb") as f:
+            f.write(b"rsc")
+        out = run([exe, "run", app], env=env)
+        assert "copied     E:\\system\\apps\\hello\\hello.app" in out and "hello.rsc" in out, out
+        assert "exited (Kill 0)" in out, out
+        assert open(os.path.join(phone, "E", "system", "apps", "hello", "hello.app"), "rb").read() == \
+            open(app, "rb").read()
+        out = run([exe, "deploy", app], env=env)
+        assert "unchanged  E:\\system\\apps\\hello\\hello.app" in out, out
+        # a panic is reported with category and reason, and the exit code says so
+        crash = os.path.join(td, "panic.exe")
+        with open(crash, "wb") as f:
+            f.write(b"x" * 100)
+        r = subprocess.run([exe, "run", crash], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert r.returncode == 3 and b"panicked: USER 42" in r.stdout, r.stdout
+        # free space is checked before anything is written
+        big = os.path.join(td, "big.exe")
+        with open(big, "wb") as f:
+            f.write(b"\0" * (3 * 1024 * 1024))
+        r = subprocess.run([exe, "deploy", big], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert r.returncode == 1 and b"not enough space on E:" in r.stdout, r.stdout
+        sis = os.path.join(td, "game.sis")
+        with open(sis, "wb") as f:
+            f.write(b"sis")
+        run([exe, "install", sis], env=env)
+        assert "E:\\ngage-link\\game.sis" in open(os.path.join(phone, "installed.txt")).read()
+        out = run([exe, "ls", "E:/system/apps/hello"], env=env)
+        assert "hello.app" in out and "100000" in out, out
+
+
 def main():
     pat = sys.argv[sys.argv.index("-k") + 1] if "-k" in sys.argv else None
     failed = 0
