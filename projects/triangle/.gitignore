@@ -1,2 +1,7 @@
-.vs
-out
+# Build output (CMake presets, Visual Studio) and editor state
+out/
+build/
+.vs/
+CMakeUserPresets.json
+*.exe.elf
+*.app.elf
