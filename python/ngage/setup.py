@@ -382,6 +382,129 @@ def build_ngage_link(cfg, verbose=False):
     return False
 
 
+# ARM gdb for on-phone debugging (ngage-link debug, F5 in the IDEs): the gdb from the xPack GNU Arm
+# toolchain, unpacked to libexec/gdb, where ngage-gdb looks first. Only gdb and what it needs is kept.
+GDB_XPACK_REPO = "xpack-dev-tools/arm-none-eabi-gcc-xpack"
+GDB_XPACK_FALLBACK = "14.2.1-1.1"
+
+
+def _gdb_works(gdb):
+    try:
+        r = subprocess.run([gdb, "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        return r.returncode == 0 and b"GNU gdb" in r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _xpack_platform():
+    import platform
+    m = platform.machine().lower()
+    arm = m in ("arm64", "aarch64")
+    if os.name == "nt":
+        return "win32-x64", ".zip"
+    if sys.platform == "darwin":
+        return ("darwin-arm64" if arm else "darwin-x64"), ".tar.gz"
+    return ("linux-arm64" if arm else "linux-x64"), ".tar.gz"
+
+
+def fetch_gdb(verbose=False):
+    """Make sure ngage-gdb finds an ARM gdb; download one into libexec/gdb if this computer has none."""
+    dest = os.path.join(ROOT, "libexec", "gdb")
+    mine = os.path.join(dest, "bin", "arm-none-eabi-gdb" + EXE)
+    if os.path.exists(mine) and _gdb_works(mine):
+        return True
+    wrapper = os.path.join(ROOT, "bin", "ngage-gdb" + EXE)
+    if os.path.exists(wrapper) and _gdb_works(wrapper):
+        return True                       # an installed arm-none-eabi-gdb / gdb-multiarch is used
+    import json
+    import hashlib
+    import urllib.request
+    plat, ext = _xpack_platform()
+    version = GDB_XPACK_FALLBACK
+    try:
+        with urllib.request.urlopen("https://api.github.com/repos/%s/releases/latest" % GDB_XPACK_REPO,
+                                    timeout=30) as r:
+            tag = json.load(r)["tag_name"]
+        if re.match(r"v\d+\.\d+\.\d+-\d+\.\d+$", tag):
+            version = tag[1:]
+    except Exception as e:      # rate limit or no API access: the pinned version still works
+        if verbose:
+            print("      (latest xPack version unknown: %s)" % e)
+    name = "xpack-arm-none-eabi-gcc-%s-%s%s" % (version, plat, ext)
+    url = "https://github.com/%s/releases/download/v%s/%s" % (GDB_XPACK_REPO, version, name)
+    tmp = tempfile.mkdtemp(prefix="ngage-gdb-")
+    try:
+        archive = os.path.join(tmp, name)
+        download(url, archive)
+        try:
+            with urllib.request.urlopen(url + ".sha", timeout=30) as r:
+                want = r.read().decode().split()[0].lower()
+            h = hashlib.sha256()
+            with open(archive, "rb") as f:
+                for blk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(blk)
+            if h.hexdigest() != want:
+                print("ngage-setup: error: %s: SHA-256 mismatch" % name, file=sys.stderr)
+                return False
+        except OSError as e:
+            if verbose:
+                print("      (no checksum file: %s)" % e)
+
+        def wanted(rel, everything):
+            if everything:
+                return True
+            b = rel.split("/")
+            return (rel.startswith("bin/arm-none-eabi-gdb") or
+                    (b[0] == "bin" and rel.lower().endswith(".dll")) or
+                    rel.startswith("share/gdb/") or b[0] in ("lib", "libexec") and "gcc" not in rel and
+                    "/arm-none-eabi/" not in rel and not rel.startswith("libexec/gcc"))
+
+        for everything in (False, True):
+            stage = os.path.join(tmp, "gdb")
+            shutil.rmtree(stage, ignore_errors=True)
+            print("  unpacking %s into libexec/gdb" % ("gdb" if not everything else "the toolchain"))
+            if ext == ".zip":
+                import zipfile
+                with zipfile.ZipFile(archive) as z:
+                    for m in z.infolist():
+                        rel = m.filename.split("/", 1)[1] if "/" in m.filename else ""
+                        if not rel or m.is_dir() or not wanted(rel, everything):
+                            continue
+                        out = os.path.join(stage, *rel.split("/"))
+                        os.makedirs(os.path.dirname(out), exist_ok=True)
+                        with z.open(m) as src, open(out, "wb") as f:
+                            shutil.copyfileobj(src, f)
+            else:
+                import tarfile
+                with tarfile.open(archive) as tf:
+                    for m in tf.getmembers():
+                        rel = m.name.split("/", 1)[1] if "/" in m.name else ""
+                        if not rel or m.isdir() or not wanted(rel, everything):
+                            continue
+                        m.name = rel
+                        if hasattr(tarfile, "data_filter"):
+                            tf.extract(m, stage, filter="data")
+                        else:
+                            tf.extract(m, stage)
+            for f in glob.glob(os.path.join(stage, "bin", "arm-none-eabi-gdb*")):
+                os.chmod(f, 0o755)
+            if _gdb_works(os.path.join(stage, "bin", "arm-none-eabi-gdb" + EXE)):
+                if os.path.exists(dest):
+                    shutil.rmtree(dest)
+                shutil.move(stage, dest)
+                print("      ARM gdb %s in libexec/gdb (for ngage-gdb)" % version)
+                return True
+        print("ngage-setup: error: the downloaded gdb does not run", file=sys.stderr)
+        return False
+    except OSError as e:
+        print("ngage-setup: warning: cannot download an ARM gdb (%s).\n"
+              "  Debugging on the phone needs one: install the Arm GNU Toolchain or gdb-multiarch." % e,
+              file=sys.stderr)
+        return False
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def build_ngage_link_agent(cfg, verbose=False):
     """lib/ngagelink/ngagelink.sis: the phone side of ngage-link, built with this toolchain."""
     if not os.path.exists(cfg.gcc2_cc1plus):
@@ -494,6 +617,8 @@ def main(argv=None):
         build_runtime(cfg, a.verbose)        # crt0 and the linker script carry the debug stub hook
         print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
         ok = build_ngage_link(cfg, a.verbose)
+        if ok and not a.offline:
+            fetch_gdb(a.verbose)
         return 0 if build_ngage_link_agent(cfg, a.verbose) and ok else 1
     print("[1/7] runtime libraries")
     build_windows_launchers(cfg, a.verbose)
@@ -559,6 +684,8 @@ def main(argv=None):
         print("[6/7] extras: %s" % ("present" if Config().extras else "not built (--no-extras / --offline)"))
     print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
     link_ok = build_ngage_link(Config(), a.verbose)
+    if link_ok and not a.offline:
+        fetch_gdb(a.verbose)
     build_ngage_link_agent(Config(), a.verbose)
     if not link_ok:
         return 1

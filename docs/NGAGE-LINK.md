@@ -85,11 +85,12 @@ Debug builds (the `ngage-debug` preset, or `CMAKE_BUILD_TYPE=Debug`) of
 `.exe` programs can be debugged on the phone with breakpoints, stepping,
 variables and the call stack, from Visual Studio, VS Code or gdb.
 
-You need an ARM gdb on the PC, once: on Windows install the
+This needs an ARM gdb. `ngage-setup` downloads one into `libexec/gdb` (the
+xPack GNU Arm toolchain's gdb) unless the PC already has `arm-none-eabi-gdb`
+or `gdb-multiarch`; an installed
 [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
-(`arm-none-eabi`, the default install folder is found by itself); on Linux
-`sudo apt install gdb-multiarch`. `ngage-gdb --version` checks it: `ngage-gdb`
-starts whichever gdb it finds.
+is found too. `ngage-gdb --version` checks it: `ngage-gdb` starts whichever gdb
+it finds.
 
 * **Visual Studio:** pick *"Debug minimal.exe on N-Gage (Bluetooth)"* in the
   Startup Item list, set a breakpoint and press F5.
@@ -133,7 +134,7 @@ a warning.
 | `drive not ready: is the memory card inserted?` | insert the card or use `--drive C` |
 | `not enough space on E:` | free space on the card |
 | `... has no debug stub: build it as Debug` | debug a Debug build (`ngage-debug` preset) |
-| `ngage-gdb: no ARM gdb found` | install the Arm GNU Toolchain (see Debugging) |
+| `ngage-gdb: no ARM gdb found` | run `ngage-setup --ngage-link-only` (it downloads one) |
 
 `ngage-link -v ...` prints every protocol frame.
 
