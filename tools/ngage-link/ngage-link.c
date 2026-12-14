@@ -89,6 +89,27 @@
 /* ------------------------------------------------------------------ utilities */
 
 int nl_verbose;                  /* -v: protocol frames and Bluetooth details */
+static double now_s(void);
+static FILE *dbg_log;            /* ngage-link debug: <program>.debug.log, for IDE sessions */
+
+static void dlog(const char *fmt, ...)
+{
+    va_list ap;
+    if (!dbg_log)
+        return;
+    {
+        static double t0;
+        double t = now_s();
+        if (!t0)
+            t0 = t;
+        fprintf(dbg_log, "%9.3f ", t - t0);
+    }
+    va_start(ap, fmt);
+    vfprintf(dbg_log, fmt, ap);
+    va_end(ap);
+    fputc('\n', dbg_log);
+    fflush(dbg_log);
+}
 
 static void die(const char *fmt, ...)
 {
@@ -98,6 +119,14 @@ static void die(const char *fmt, ...)
     vfprintf(stderr, fmt, ap);
     va_end(ap);
     fprintf(stderr, "\n");
+    if (dbg_log) {
+        fprintf(dbg_log, "error: ");
+        va_start(ap, fmt);
+        vfprintf(dbg_log, fmt, ap);
+        va_end(ap);
+        fprintf(dbg_log, "\n");
+        fclose(dbg_log);
+    }
     exit(1);
 }
 
@@ -109,6 +138,13 @@ static void info(const char *fmt, ...)
     va_end(ap);
     printf("\n");
     fflush(stdout);
+    if (dbg_log) {
+        va_start(ap, fmt);
+        vfprintf(dbg_log, fmt, ap);
+        va_end(ap);
+        fputc('\n', dbg_log);
+        fflush(dbg_log);
+    }
 }
 
 #ifdef _WIN32
@@ -687,6 +723,8 @@ static void handle_event(link_t *L, int ch, int type, buf_t *p)
         L->stop_tid = r_u32(&r);
         L->stop_reason = r_u32(&r);
         L->stop_pc = r_u32(&r);
+        dlog("phone: stopped thread %lu reason %lu pc %08lx%s", L->stop_tid, L->stop_reason, L->stop_pc,
+             L->stopped ? " (already stopped)" : "");
         L->stopped = 1;
     }
 }
@@ -1791,6 +1829,7 @@ static void gdb_send(gdbs_t *G, const char *data, size_t len)
     b_bytes(&b, tail, 3);
     if (nl_verbose)
         fprintf(stderr, "gdb < %.*s\n", (int)(len > 200 ? 200 : len), data);
+    dlog("gdb < %.*s", (int)(len > 120 ? 120 : len), data);
     sock_send_all(G->gdb, b.p, b.len);
     free(b.p);
 }
@@ -1841,6 +1880,7 @@ static int gdb_read(gdbs_t *G, buf_t *pkt)
         pkt->len--;
         if (nl_verbose)
             fprintf(stderr, "gdb > %.*s\n", (int)(pkt->len > 200 ? 200 : pkt->len), (const char *)pkt->p);
+        dlog("gdb > %.*s", (int)(pkt->len > 120 ? 120 : pkt->len), (const char *)pkt->p);
         return 1;
     }
 }
@@ -1996,6 +2036,7 @@ static void stop_reply(gdbs_t *G)
                         ((arm >> 25) & 7) == 3 && (arm & 0x10) && (arm >> 28) != 0xF;
             if (undef && !ours)
                 sig = 4;                           /* SIGILL: a real one */
+            dlog("stop at %08lx: instruction %08lx, no breakpoint there -> signal %d", pc, arm, sig);
         }
     }
     else if (reason == 1 || reason == 13 || reason == 14 || reason == 15 || reason == 16 || reason == 17 ||
@@ -2036,8 +2077,10 @@ static void run_until_stop(gdbs_t *G)
             unsigned char c;
             if (sock_recv_all(G->gdb, &c, 1, 1000))
                 return;                                    /* gdb went away */
-            if (c == 0x03)
+            if (c == 0x03) {
+                dlog("gdb > interrupt");
                 send_request(L, CH_DEBUG, D_SUSPEND, NULL); /* the stop arrives as an event */
+            }
         }
         if (w & 1) {
             if (recv_frame(L, &ch, &type, &seq, &rsp, 60000))
@@ -2288,6 +2331,12 @@ static int cmd_debug(const options_t *o, int argc, char **argv, const char *args
         die("which program? usage: ngage-link debug <file.exe>");
     if (ieq(ext_of(argv[0]), ".app"))
         die("debugging .app programs is not supported yet; debug an .exe (projects with E32Main)");
+    {
+        char lp[1100];
+        snprintf(lp, sizeof lp, "%s.debug.log", argv[0]);
+        dbg_log = fopen(lp, "w");
+        dlog("ngage-link %s debug %s", NL_VERSION, argv[0]);
+    }
     /* listen first: the IDE connects as soon as it sees the ready line */
     lsock = tcp_listen_local(port, err, sizeof err);
     if (lsock == NL_BAD_SOCKET)
