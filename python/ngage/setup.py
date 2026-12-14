@@ -104,6 +104,44 @@ def download(url, dest):
         shutil.copyfileobj(r, f)
 
 
+# Windows source checkout without a full LLVM: the release archive CI bundles.
+# The official LLVM installer (and winget) lacks llvm-mc, so it cannot be used.
+WINDOWS_LLVM_VERSION = "18.1.8"
+WINDOWS_LLVM_URL = ("https://github.com/llvm/llvm-project/releases/download/llvmorg-{v}/"
+                    "clang+llvm-{v}-x86_64-pc-windows-msvc.tar.xz").format(v=WINDOWS_LLVM_VERSION)
+# what the release package keeps of it (tools/make_release.py), plus llvm-dwarfdump for the tests
+WINDOWS_LLVM_KEEP = ("clang", "clang++", "ld.lld", "lld", "llvm-mc", "llvm-ar", "llvm-objdump", "llvm-nm",
+                     "llvm-readelf", "llvm-readobj", "llvm-objcopy", "llvm-strip", "llvm-dwarfdump")
+
+
+def fetch_llvm_windows(dest):
+    """Download LLVM for Windows into <dest> (bin/ tools, clang headers, license); about 1 GB once."""
+    import tarfile
+    tmp = tempfile.mkdtemp(prefix="ngage-llvm-")
+    try:
+        archive = os.path.join(tmp, "llvm.tar.xz")
+        download(WINDOWS_LLVM_URL, archive)
+        print("  unpacking the LLVM tools into", dest)
+        keep_bin = {"bin/%s.exe" % t for t in WINDOWS_LLVM_KEEP}
+        stage = os.path.join(tmp, "llvm")
+        with tarfile.open(archive, "r:xz") as tf:
+            for m in tf:
+                rel = m.name.split("/", 1)[1] if "/" in m.name else ""
+                if not (rel in keep_bin or rel == "LICENSE.TXT" or
+                        re.match(r"lib/clang/[^/]+/include/", rel)) or not (m.isfile() or m.issym()):
+                    continue
+                m.name = rel
+                if hasattr(tarfile, "data_filter"):
+                    tf.extract(m, stage, filter="data")
+                else:
+                    tf.extract(m, stage)
+        if os.path.exists(dest):
+            shutil.rmtree(dest)
+        shutil.move(stage, dest)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def fetch_github_zip(repo, branch, dest):
     """Fetch github.com/<repo> at <branch> into <dest> (shallow git clone, or zip download)."""
     import zipfile
@@ -290,9 +328,17 @@ def main(argv=None):
         json.dump(data, open(cfgp, "w"), indent=1)
     cfg = Config()
     missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
+    if missing and os.name == "nt" and not a.offline and not a.llvm_bin:
+        print("[0/6] LLVM %s (no full LLVM found; about 1 GB, downloaded once)" % WINDOWS_LLVM_VERSION)
+        fetch_llvm_windows(os.path.join(ROOT, "llvm"))
+        if data.pop("llvm_bin", None):
+            json.dump(data, open(cfgp, "w"), indent=1)
+        cfg = Config()
+        missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
     if missing:
         print("ngage-setup: LLVM tools not found: %s\n"
-              "  Install a full LLVM (Debian/Ubuntu: apt install clang lld llvm) or pass --llvm-bin DIR."
+              "  Install a full LLVM (Debian/Ubuntu: apt install clang lld llvm) or pass --llvm-bin DIR.\n"
+              "  On Windows, run without --offline to download it."
               % ", ".join(missing), file=sys.stderr)
         return 1
     print("[1/6] runtime libraries")
