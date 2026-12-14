@@ -9,7 +9,7 @@ if(EXISTS "${_root}/sdk/sdk/6.1/Series60/Epoc32/Include/e32std.h" AND EXISTS "${
   return()
 endif()
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${_root}/python/ngage/launch.py" ngage-setup
+execute_process(COMMAND "${Python3_EXECUTABLE}" -u "${_root}/python/ngage/launch.py" ngage-setup
                 RESULT_VARIABLE _r)
 if(NOT _r EQUAL 0)
   message(FATAL_ERROR "ngage-setup failed (${_r})")
