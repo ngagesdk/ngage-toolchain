@@ -54,20 +54,27 @@ case "$(uname -s)" in
     ;;
 esac
 
+# run a build step quietly; on failure show where and the end of its log
+step() {
+    log=$1; shift
+    "$@" >"$log" 2>&1 || { echo "FAILED: $* (in $(pwd))"; tail -40 "$log"; exit 1; }
+}
+
 echo "building bundled bison (newer bisons reject the 1999 grammars)"
-mkdir -p "$WORK/build/bison"
-( cd "$WORK/build/bison" && CC="$HOSTCC" "$SRC/bison/configure" --host=$HOST >cfg.log 2>&1 && make >make.log 2>&1 )
+mkdir -p "$WORK/build/bison" && cd "$WORK/build/bison"
+step cfg.log env CC="$HOSTCC" "$SRC/bison/configure" --host=$HOST
+step make.log make
 
 echo "building libiberty"
-mkdir -p "$WORK/build/libiberty"
-( cd "$WORK/build/libiberty" && CC="$HOSTCC" "$SRC/libiberty/configure" --host=$HOST --target=arm-epoc-pe \
-      >cfg.log 2>&1 && make >make.log 2>&1 )
+mkdir -p "$WORK/build/libiberty" && cd "$WORK/build/libiberty"
+step cfg.log env CC="$HOSTCC" "$SRC/libiberty/configure" --host=$HOST --target=arm-epoc-pe
+step make.log make
 
 echo "configuring gcc (target arm-epoc-pe)"
-mkdir -p "$WORK/build/gcc"
-cd "$WORK/build/gcc"
-CC="$HOSTCC" "$SRC/gcc/configure" --host=$HOST --build=$HOST --target=arm-epoc-pe --prefix="$PREFIX" >cfg.log 2>&1
+mkdir -p "$WORK/build/gcc" && cd "$WORK/build/gcc"
+step cfg.log env CC="$HOSTCC" "$SRC/gcc/configure" --host=$HOST --build=$HOST --target=arm-epoc-pe --prefix="$PREFIX"
 echo "building cc1 and cc1plus (this takes a few minutes)"
-make cc1 cc1plus >make.log 2>&1 || { tail -30 make.log; exit 1; }
+# the make targets carry the host's executable suffix (cc1.exe on Windows)
+step make.log make cc1$EXE cc1plus$EXE
 cp cc1$EXE cc1plus$EXE "$PREFIX/"
 echo "installed: $PREFIX/cc1plus$EXE"
