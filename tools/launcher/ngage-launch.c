@@ -9,6 +9,8 @@
  *
  * Build: x86_64-w64-mingw32-gcc -O2 -municode ngage-launch.c -o ngage-cc.exe
  */
+/* clang/MSVC: the plain wcscpy/wcsncpy calls are bounded by the buffer sizes below */
+#define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdlib.h>
