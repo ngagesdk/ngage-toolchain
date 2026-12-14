@@ -4,7 +4,7 @@ with a modern host compiler on 64-bit hosts.  Idempotent.
 
     python3 patch_gcc2.py <path to gcc-539 'src' directory>
 
-Patches 1-3 touch only host-side portability; generated ARM code is unchanged.
+Patches 1-3 and 5 touch only host-side portability; generated ARM code is unchanged.
 Patch 4 enables DWARF 2 debug output (-gdwarf-2) for source-level debugging
 with a stock ARM gdb.  Code generation is unaffected; it only adds .debug_*
 sections when -gdwarf-2 is given.

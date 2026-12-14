@@ -286,6 +286,9 @@ def gcc2_debug_info():
     cfg = Config()
     if not os.path.exists(cfg.gcc2_cc1plus):
         return "skipped (GCC2 backend not installed)"
+    if os.path.exists(os.path.join(os.path.dirname(cfg.gcc2_cc1plus), "cygwin1.dll")):
+        raise AssertionError("GCC2 backend is the SDK's Cygwin cc1plus (no DWARF support); "
+                             "the native build (gcc2/build-cc1plus.sh) failed or did not run")
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, "dbg.cpp")
         code = r'''
