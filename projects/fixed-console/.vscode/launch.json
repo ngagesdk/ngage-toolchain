@@ -13,6 +13,7 @@
       "debugServerPath": "${workspaceFolder}/../../bin/ngage-link.exe",
       "debugServerArgs": "debug ${workspaceFolder}/out/build/ngage-debug/fixedconsole.exe",
       "serverStarted": "listening on port 2345",
+      "serverLaunchTimeout": 180000,
       "filterStdout": true,
       "filterStderr": true,
       "preLaunchTask": "N-Gage: build",

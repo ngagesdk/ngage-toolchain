@@ -512,6 +512,8 @@ def example_projects():
                 assert dbg["debugServerArgs"].replace("\\", "/").endswith("/" + target), (p, dbg)
                 assert dbg["miDebuggerServerAddress"] == "localhost:2345", (p, dbg)
                 assert "ngage-gdb" in dbg["miDebuggerPath"], (p, dbg)
+                # deploying over Bluetooth takes longer than the IDEs' 10 s default
+                assert dbg["serverLaunchTimeout"] >= 120000, (p, dbg)
         with tempfile.TemporaryDirectory() as td:
             env = dict(os.environ, NGAGESDK=ROOT.replace(os.sep, "/"))
             run(["cmake", "-S", src, "--preset", "ngage-release", "-B", td, "-DBUILD_CI_WORKFLOW=ON"], env=env)

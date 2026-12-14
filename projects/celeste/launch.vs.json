@@ -14,6 +14,7 @@
       "debugServerPath": "${workspaceRoot}\\ngage-link.exe",
       "debugServerArgs": "debug ${workspaceRoot}\\out\\build\\ngage-debug\\celeste.exe",
       "serverStarted": "listening on port 2345",
+      "serverLaunchTimeout": 180000,
       "filterStdout": true,
       "filterStderr": true,
       "setupCommands": [
