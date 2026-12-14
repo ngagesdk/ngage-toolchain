@@ -96,12 +96,64 @@ def build_gcc2(src, prefix, verbose=False):
     sh(["sh", script, src, prefix], verbose)
 
 
+class Progress:
+    """One status line, "  <what>  45%  123.4 / 982.0 MB", updated in place on a console and
+    every 10% when the output is a log (CI, IDE)."""
+
+    def __init__(self, what, total):
+        self.what, self.total, self.done = what, total or 0, 0
+        # setup.cmd runs Python through cmake -P, whose pipe still ends in a console
+        self.tty = sys.stdout.isatty() or os.environ.get("NGAGE_SETUP_CONSOLE") == "1"
+        self.last = -1
+
+    def add(self, n):
+        self.done += n
+        mb = self.done / 1048576.0
+        if self.total:
+            pct = int(self.done * 100 / self.total)
+            step = pct if self.tty else pct // 10 * 10
+            text = "%3d%%  %.1f / %.1f MB" % (pct, mb, self.total / 1048576.0)
+        else:
+            step = int(mb) if self.tty else int(mb) // 100 * 100
+            text = "%.1f MB" % mb
+        if step != self.last:
+            self.last = step
+            print(("\r  %s  %s" if self.tty else "  %s  %s") % (self.what, text),
+                  end="" if self.tty else "\n", flush=True)
+
+    def finish(self):
+        if self.tty and self.last != -1:
+            print(flush=True)
+
+
 def download(url, dest):
     import urllib.request
     print("  downloading", url)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     with urllib.request.urlopen(url) as r, open(dest, "wb") as f:
-        shutil.copyfileobj(r, f)
+        p = Progress("download", int(r.headers.get("Content-Length") or 0))
+        while True:
+            buf = r.read(1 << 20)
+            if not buf:
+                break
+            f.write(buf)
+            p.add(len(buf))
+        p.finish()
+
+
+class _CountingReader:
+    """File wrapper that reports how much of the compressed archive has been read."""
+
+    def __init__(self, f, progress):
+        self.f, self.progress = f, progress
+
+    def read(self, n=-1):
+        buf = self.f.read(n)
+        self.progress.add(len(buf))
+        return buf
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
 
 
 # Windows source checkout without a full LLVM: the release archive CI bundles.
@@ -124,7 +176,9 @@ def fetch_llvm_windows(dest):
         print("  unpacking the LLVM tools into", dest)
         keep_bin = {"bin/%s.exe" % t for t in WINDOWS_LLVM_KEEP}
         stage = os.path.join(tmp, "llvm")
-        with tarfile.open(archive, "r:xz") as tf:
+        p = Progress("unpack", os.path.getsize(archive))
+        with open(archive, "rb") as raw, \
+                tarfile.open(fileobj=_CountingReader(raw, p), mode="r|xz") as tf:
             for m in tf:
                 rel = m.name.split("/", 1)[1] if "/" in m.name else ""
                 if not (rel in keep_bin or rel == "LICENSE.TXT" or
@@ -135,6 +189,7 @@ def fetch_llvm_windows(dest):
                     tf.extract(m, stage, filter="data")
                 else:
                     tf.extract(m, stage)
+        p.finish()
         if os.path.exists(dest):
             shutil.rmtree(dest)
         shutil.move(stage, dest)
