@@ -372,6 +372,15 @@ def compile_clang(cfg, o, src, lang, out):
 GCC2_SAFE_FLAGS = ("-w", "-Wall", "-W", "-g", "-pedantic", "-ansi", "-Wno-ctor-dtor-privacy")
 
 
+def _gcc2_debug(cflags):
+    """-g, -g2, -g3, -ggdb, -gdwarf-N ... (last one wins, -g0 turns it off)."""
+    debug = False
+    for x in cflags:
+        if x.startswith("-g") and not x.startswith(("-gsplit", "-gcolumn", "-gno-", "-gz")):
+            debug = x not in ("-g0", "-ggdb0")
+    return debug
+
+
 def compile_gcc2(cfg, o, src, out, lang="c++"):
     cc1 = cfg.gcc2_cc1plus if lang == "c++" else os.path.join(os.path.dirname(cfg.gcc2_cc1plus), "cc1" + EXE)
     if not os.path.exists(cc1):
@@ -392,12 +401,17 @@ def compile_gcc2(cfg, o, src, out, lang="c++"):
         pp += user_vfs(o, src) + o.cpp_flags + [f for f in o.dep_flags] + [src, "-o", ii]
         run(pp, o.verbose)
         s = os.path.join(td, "t.s")
-        opt = o.opt or ["-O2"]
+        # no -O: -O2 as before, except for debug builds (-g without -O, e.g. CMake's
+        # Debug configuration), where -O0 keeps variables in memory for stepping
+        debug = _gcc2_debug(o.cflags)
+        opt = o.opt or (["-O0"] if debug else ["-O2"])
         if opt[0] in ("-Os", "-Oz", "-O3", "-Ofast"):
             opt = ["-O2"]
         flags = GCC2_CC1_FLAGS if lang == "c++" else [f for f in GCC2_CC1_FLAGS if f not in (
             "-fvtable-thunks", "-fno-rtti", "-fno-exceptions", "-fcheck-new")]
-        cmd = [cc1, "-quiet"] + flags + opt + [x for x in o.cflags if x in GCC2_SAFE_FLAGS] + [ii, "-o", s]
+        # -g: DWARF 2 (the backend's default, stabs, cannot be assembled for ELF)
+        cmd = [cc1, "-quiet"] + flags + opt + [x for x in o.cflags if x in GCC2_SAFE_FLAGS and x != "-g"] + \
+            (["-gdwarf-2"] if debug else []) + [ii, "-o", s]
         # (if the SDK's Cygwin build of cc1plus is used on Windows, silence its DOS-path warnings)
         run(cmd, o.verbose, env=dict(os.environ, CYGWIN="nodosfilewarning"))
         text = gcc2asm.translate(open(s, encoding="latin-1").read())

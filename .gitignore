@@ -17,3 +17,6 @@ bin/*.exe
 out/
 *.map
 cpp.exe.core
+
+# FetchContent scratch of setup/setup.cmake (Visual Studio generator output)
+setup/*-subbuild/

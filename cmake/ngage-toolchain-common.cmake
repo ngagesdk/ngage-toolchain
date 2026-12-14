@@ -122,6 +122,11 @@ set(CMAKE_C_FLAGS_INIT   "${NGAGE_CPPFLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${NGAGE_CPPFLAGS}")
 set(CMAKE_C_FLAGS_RELEASE_INIT   "-O2 -DNDEBUG")
 set(CMAKE_CXX_FLAGS_RELEASE_INIT "-O2 -DNDEBUG")
+# Debug: DWARF 2 for C and C++.  C++ (GCC2 backend) drops to -O0 so gdb can step
+# and show locals; C keeps the default -O2 because C99 'inline' code (e.g. Celeste)
+# relies on inlining.  Override with CMAKE_<LANG>_FLAGS_DEBUG.
+set(CMAKE_C_FLAGS_DEBUG_INIT   "-g")
+set(CMAKE_CXX_FLAGS_DEBUG_INIT "-g -O0")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "")
 set(CMAKE_C_STANDARD_LIBRARIES "")
 set(CMAKE_CXX_STANDARD_LIBRARIES "")

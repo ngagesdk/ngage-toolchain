@@ -8,7 +8,8 @@ Steps:
      compiler-rt builtins) with clang
   3. generate the SDK header overlay (case-insensitive VFS + compat patches)
   4. convert every SDK import library into an ELF import library
-  5. optionally build the GCC 2.9x cc1plus backend from the Symbian source
+  5. build the GCC 2.9x cc1plus backend and the legacy host tools (rcomp, ...)
+     from source; the sources are fetched unless --legacy-sources is given
 """
 import glob
 import json
@@ -128,6 +129,32 @@ def fetch_github_zip(repo, branch, dest):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+# Sources of the GCC2 backend and the classic host tools, fetched when no
+# --legacy-sources directory is given (see docs/LEGACY-SOURCES.md)
+GCC2_SOURCE_REPO = ("ngagesdk/gcc-539-2aeh-source", "main")
+LEGACY_TOOLS_REPO = ("ngagesdk/gnupoc-package", "master")
+LEGACY_TOOL_DIRS = ("rcomp-7.0.1", "bmconv-1.1.0-2", "makesis-2.0.0", "petran-1.1.0")
+
+
+def fetch_legacy_sources(dest, need_gcc2, need_tools):
+    """Download what --legacy-sources would provide into <dest>; returns <dest>."""
+    os.makedirs(dest, exist_ok=True)
+    gdir = os.path.join(dest, "gcc-539-2aeh-source")
+    if need_gcc2 and not os.path.isfile(os.path.join(gdir, "src", "gcc", "cp", "class.c")):
+        print("      fetching the GCC 2.9x source (github.com/%s)" % GCC2_SOURCE_REPO[0])
+        fetch_github_zip(GCC2_SOURCE_REPO[0], GCC2_SOURCE_REPO[1], gdir)
+    if need_tools and not all(os.path.isdir(os.path.join(dest, d)) for d in LEGACY_TOOL_DIRS):
+        print("      fetching rcomp, bmconv, makesis and petran sources (github.com/%s)" % LEGACY_TOOLS_REPO[0])
+        tmp = os.path.join(dest, "_gnupoc")
+        fetch_github_zip(LEGACY_TOOLS_REPO[0], LEGACY_TOOLS_REPO[1], tmp)
+        for d in LEGACY_TOOL_DIRS:
+            if os.path.exists(os.path.join(dest, d)):
+                shutil.rmtree(os.path.join(dest, d))
+            shutil.move(os.path.join(tmp, "tools", d), os.path.join(dest, d))
+        shutil.rmtree(tmp, ignore_errors=True)
+    return dest
+
+
 def build_sdk_tools(tools_dir, verbose=False):
     """packer and genaif from the ngagesdk/tools sources, for this host."""
     if os.name == "nt" and os.path.exists(os.path.join(tools_dir, "packer.exe")):
@@ -226,10 +253,14 @@ def main(argv=None):
     ap.add_argument("--sdk", help="use an existing SDK 6.1 directory instead of downloading ngagesdk/sdk")
     ap.add_argument("--llvm-bin", default="", help="directory with clang, ld.lld, llvm-ar, llvm-mc")
     ap.add_argument("--legacy-sources", metavar="DIR",
-                    help="directory with gcc-539, rcomp, bmconv, makesis and petran source tarballs")
-    ap.add_argument("--with-gcc2", metavar="SRC", help="build the GCC2 backend from this gcc-539 tree/tarball")
+                    help="directory with the gcc-539 source (tarball or gcc-539-2aeh-source checkout) and the "
+                         "rcomp, bmconv, makesis and petran sources (tarballs or directories)")
+    ap.add_argument("--with-gcc2", metavar="SRC",
+                    help="build the GCC2 backend from this gcc-539 tarball, 'src' tree or checkout")
     ap.add_argument("--gcc2-cc1plus", metavar="PATH", help="use an existing GCC2 cc1plus binary")
-    ap.add_argument("--with-extras", action="store_true", help="build SDL3, SDL3_mixer and zlib into sdk/extras")
+    ap.add_argument("--with-extras", action="store_true",
+                    help="(re)build SDL3, SDL3_mixer and zlib into sdk/extras (default: when missing)")
+    ap.add_argument("--no-extras", action="store_true", help="do not build SDL3, SDL3_mixer and zlib")
     ap.add_argument("--runtime-only", action="store_true")
     ap.add_argument("--offline", action="store_true", help="never download anything")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -295,23 +326,37 @@ def main(argv=None):
     implib.main(args)
     convert_static_libs(cfg, a.verbose)
     print("[5/6] GCC2 backend and legacy tools")
+    tools_out = os.path.join(ROOT, "libexec", "tools")
+    if not a.legacy_sources and not a.with_gcc2 and not a.offline and os.name != "nt":
+        # Windows uses the SDK's own compiler and tool binaries (install_sdk_windows_backend);
+        # elsewhere build them from source, fetched automatically
+        need_gcc2 = not os.path.exists(cfg.gcc2_cc1plus)
+        need_tools = not all(os.path.exists(os.path.join(tools_out, t + EXE))
+                             for t in ("rcomp", "bmconv", "makesis", "uidcrc"))
+        if need_gcc2 or need_tools:
+            a.legacy_sources = fetch_legacy_sources(os.path.join(ROOT, "build", "legacy-sources"),
+                                                    need_gcc2, need_tools)
     if a.legacy_sources:
-        sh([sys.executable, os.path.join(ROOT, "tools", "build_legacy_tools.py"), os.path.abspath(a.legacy_sources),
-            os.path.join(ROOT, "libexec", "tools")], a.verbose)
+        if glob.glob(os.path.join(a.legacy_sources, "rcomp[-_]*")):
+            sh([sys.executable, os.path.join(ROOT, "tools", "build_legacy_tools.py"),
+                os.path.abspath(a.legacy_sources), tools_out], a.verbose)
         if not a.with_gcc2:
-            tb = sorted(glob.glob(os.path.join(a.legacy_sources, "gcc-539*source*.tar.*")))
+            # tarball, or a checkout of github.com/ngagesdk/gcc-539-2aeh-source
+            tb = sorted(glob.glob(os.path.join(a.legacy_sources, "gcc-539*source*.tar.*")) +
+                        [d for d in glob.glob(os.path.join(a.legacy_sources, "gcc-539*"))
+                         if os.path.isfile(os.path.join(d, "src", "gcc", "cp", "class.c"))])
             if tb and not os.path.exists(cfg.gcc2_cc1plus):
                 a.with_gcc2 = tb[-1]
     if a.with_gcc2:
         build_gcc2(os.path.abspath(a.with_gcc2), os.path.join(ROOT, "libexec", "gcc2"), a.verbose)
     install_sdk_windows_backend(Config())
     print("      GCC2 backend: %s" % ("installed" if os.path.exists(Config().gcc2_cc1plus) else
-                                       "missing (C++ needs it by default; use --legacy-sources)"))
-    if a.with_extras:
+                                       "missing (C++ needs it by default; see docs/LEGACY-SOURCES.md)"))
+    if a.with_extras or (not a.no_extras and not a.offline and not Config().extras):
         print("[6/6] building SDL3 and SDL3_mixer")
         sh([sys.executable, os.path.join(ROOT, "tools", "build_extras.py")], a.verbose)
     else:
-        print("[6/6] extras: %s" % ("present" if Config().extras else "not built (use --with-extras)"))
+        print("[6/6] extras: %s" % ("present" if Config().extras else "not built (--no-extras / --offline)"))
     print("ngage-setup: done.  CMake toolchain file: %s" % os.path.join(ROOT, "cmake", "ngage-toolchain.cmake"))
     return 0
 

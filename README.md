@@ -57,13 +57,24 @@ See [docs/MIGRATION.md](docs/MIGRATION.md) and
 
 ```sh
 git clone https://github.com/ngagesdk/ngage-toolchain.git ngagesdk && cd ngagesdk
-bin/ngage-setup --legacy-sources /path/to/tarballs --with-extras
+bin/ngage-setup
 python3 tests/run_tests.py
 python3 tools/make_release.py --platform linux --out dist
 ```
 
 Requirements: Python 3.8+, CMake 3.19+, Ninja, git, LLVM 17+ and a host C
 compiler (GCC/clang on Linux, MSYS2 MinGW on Windows).
+
+`ngage-setup` downloads everything it needs: the N-Gage SDK, the GCC 2.9x
+source ([ngagesdk/gcc-539-2aeh-source](https://github.com/ngagesdk/gcc-539-2aeh-source)),
+the rcomp, bmconv, makesis and petran sources, and SDL3. It builds the GCC2
+backend and these tools natively. Offline, pass `--offline --legacy-sources DIR`
+(see [docs/LEGACY-SOURCES.md](docs/LEGACY-SOURCES.md)). On Windows the SDK's own
+compiler and tool binaries are used instead unless you build them in MSYS2.
+
+Debug builds (`-DCMAKE_BUILD_TYPE=Debug`, Visual Studio's default) carry DWARF 2
+for both clang and GCC2 code in `<target>.elf`, readable by `gdb-multiarch` or
+`arm-none-eabi-gdb`.
 
 ## Status
 

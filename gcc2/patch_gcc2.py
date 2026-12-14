@@ -4,7 +4,10 @@ with a modern host compiler on 64-bit hosts.  Idempotent.
 
     python3 patch_gcc2.py <path to gcc-539 'src' directory>
 
-The patches touch only host-side portability; generated ARM code is unchanged.
+Patches 1-3 touch only host-side portability; generated ARM code is unchanged.
+Patch 4 enables DWARF 2 debug output (-gdwarf-2) for source-level debugging
+with a stock ARM gdb.  Code generation is unaffected; it only adds .debug_*
+sections when -gdwarf-2 is given.
 """
 import os
 import re
@@ -52,6 +55,41 @@ def main(src):
     if s2 != s:
         open(p, "w", encoding="latin-1").write(s2)
         print("patched", p)
+    # 4. DWARF 2 debug info (the PE/COFF configuration only offered stabs/SDB,
+    #    which ELF assemblers such as llvm-mc reject)
+    patch(os.path.join(gcc, "config", "arm", "epoc-pe.h"), [
+        ('#define ARM_EPOC\t\t\t1\n',
+         '#define ARM_EPOC\t\t\t1\n\n'
+         '/* ngage: DWARF 2 for source-level debugging (cc1plus -gdwarf-2) */\n'
+         '#define DWARF2_DEBUGGING_INFO 1\n'
+         '#define UNALIGNED_SHORT_ASM_OP\t\t".2byte"\n'
+         '#define UNALIGNED_INT_ASM_OP\t\t".4byte"\n'
+         '#define UNALIGNED_DOUBLE_INT_ASM_OP\t".8byte"\n'),
+    ])
+    patch(os.path.join(gcc, "dwarf2out.c"), [
+        # the abbreviation table must end with a 0 code (later GCCs emit it)
+        ('      fprintf (asm_out_file, "\\t%s\\t0,0\\n", ASM_BYTE_OP);\n    }\n}\n',
+         '      fprintf (asm_out_file, "\\t%s\\t0,0\\n", ASM_BYTE_OP);\n    }\n\n'
+         '  /* ngage: terminate the table */\n'
+         '  fprintf (asm_out_file, "\\t%s\\t0\\n", ASM_BYTE_OP);\n}\n'),
+        # size_of_line_info() miscounts once functions live in their own
+        # (linkonce) sections: let the assembler compute the unit length
+        ('  ASM_OUTPUT_DWARF_DATA (asm_out_file, size_of_line_info ());\n'
+         '  if (flag_debug_asm)\n'
+         '    fprintf (asm_out_file, "\\t%s Length of Source Line Info.",\n'
+         '\t     ASM_COMMENT_START);\n\n'
+         "  fputc ('\\n', asm_out_file);\n",
+         '  /* ngage: assembler-computed length */\n'
+         '  fprintf (asm_out_file, "\\t%s\\t.LNGAGE_line_end-.LNGAGE_line_start\\n",\n'
+         '\t   UNALIGNED_INT_ASM_OP);\n'
+         '  fputs (".LNGAGE_line_start:\\n", asm_out_file);\n'),
+        ("\t  ASM_OUTPUT_DWARF_DATA1 (asm_out_file, DW_LNE_end_sequence);\n"
+         "\t  fputc ('\\n', asm_out_file);\n\t}\n    }\n}\n\f\n/* Given a pointer to a BLOCK node",
+         "\t  ASM_OUTPUT_DWARF_DATA1 (asm_out_file, DW_LNE_end_sequence);\n"
+         "\t  fputc ('\\n', asm_out_file);\n\t}\n    }\n"
+         '  fputs (".LNGAGE_line_end:\\n", asm_out_file);  /* ngage */\n'
+         "}\n\f\n/* Given a pointer to a BLOCK node"),
+    ])
 
 
 if __name__ == "__main__":

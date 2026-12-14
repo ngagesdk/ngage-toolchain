@@ -5,6 +5,8 @@ The original compiler targets PE-COFF and uses pre-UAL ("divided") ARM syntax.
 We keep the instruction stream byte-for-byte identical and only rewrite:
 
 * COFF-only directives (``.def``/``.scl``/``.type n``/``.endef``) -> dropped
+* stabs debug directives (``.stabs``/``.stabn``/``.stabd``) -> dropped; use
+  ``-gdwarf-2`` (DWARF sections become non-allocated ELF ``.debug_*``)
 * ``.section .text$foo,"x"`` + ``.linkonce`` -> ELF COMDAT groups
 * pre-UAL condition/suffix order (``ldmeqea``) -> UAL order (``ldmeaeq``)
 * calls to GCC2 soft-float *double* helpers -> FPA word-order shims
@@ -37,6 +39,8 @@ _re_align = re.compile(r"^(\s*)\.align\s+(\d+)\s*(?:,.*)?$")
 
 def _elf_section(name, flags, linkonce):
     base, _, key = name.partition("$")
+    if base.startswith(".debug_"):
+        return '\t.section %s,"",%%progbits' % base  # DWARF: never loaded
     if base in (".text",):
         elf, fl, typ = ".text", "ax", "%progbits"
     elif base in (".rdata", ".rodata"):
@@ -74,7 +78,7 @@ def translate(text, fpa_shims=True):
         line = lines[i]
         s = line.strip()
         # COFF debug/symbol directives
-        if s.startswith(".def") or s.startswith(".endef") or s.startswith(".scl") or re.match(r"\.type\s+\d", s):
+        if s.startswith((".def", ".endef", ".scl", ".stabs", ".stabn", ".stabd")) or re.match(r"\.type\s+\d", s):
             i += 1
             continue
         if s.startswith(".linkonce"):
