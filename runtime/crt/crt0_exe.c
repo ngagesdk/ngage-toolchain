@@ -29,7 +29,24 @@ void __ngage_cbase_delete(void *obj);
 
 int _E32Startup(void) __attribute__((used));
 
+/* The ngage-link debug stub, linked into Debug builds (device/ngagelink/stub).
+ * When ngage-link debugs this program it returns where the start-up goes on:
+ * the same code, copied to memory where breakpoints can be written. */
+extern void *__ngage_debugstub_start(void *cont) __attribute__((weak));
+
+static int startup(void);
+
 int _E32Startup(void)
+{
+    if (__ngage_debugstub_start) {
+        int (*cont)(void) = (int (*)(void))__ngage_debugstub_start((void *)startup);
+        if (cont)
+            return cont();
+    }
+    return startup();
+}
+
+static int startup(void)
 {
     int r;
     ngage_fn *f;

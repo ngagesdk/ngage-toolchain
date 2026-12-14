@@ -129,6 +129,8 @@ set(CMAKE_CXX_FLAGS_RELEASE_INIT "-O2 -DNDEBUG")
 # relies on inlining.  Override with CMAKE_<LANG>_FLAGS_DEBUG.
 set(CMAKE_C_FLAGS_DEBUG_INIT   "-g")
 set(CMAKE_CXX_FLAGS_DEBUG_INIT "-g -O0")
+# Debug executables carry the ngage-link debug stub (inactive unless ngage-link debugs them)
+set(CMAKE_EXE_LINKER_FLAGS_DEBUG_INIT "--ngage-debug-stub")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "")
 set(CMAKE_C_STANDARD_LIBRARIES "")
 set(CMAKE_CXX_STANDARD_LIBRARIES "")

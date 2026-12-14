@@ -83,6 +83,7 @@ class Options:
         self.sdk_compat = True
         self.nostdlib = False
         self.keep_elf = True
+        self.debug_stub = False
         self.priority = "foreground"
         self.def_file = None
         self.export_all = False
@@ -178,6 +179,8 @@ def parse_args(argv, cxx, gcc2):
             o.inputs.append((a, "__flag__"))
         elif a == "--allow-dll-data":
             o.allow_dll_data = True
+        elif a == "--ngage-debug-stub":
+            o.debug_stub = True     # Debug builds: ngage-link can debug this .exe (ignored for DLLs)
         elif a == "-mthumb":
             o.thumb = True
         elif a == "-marm":
@@ -695,6 +698,13 @@ def link(cfg, o, items):
             cmd += ["--undefined=" + e]
     crt = os.path.join(cfg.lib_dir, "crt0_dll.o" if o.dll else "crt0_exe.o")
     cmd += [crt] + extra + linkin
+    if o.debug_stub and not o.dll and not o.nostdlib:
+        # device/ngagelink/stub, built by ngage-setup; it reads the program's own image file
+        stub = os.path.join(cfg.lib_dir, "ngagelink", "ngage_debugstub.lib")
+        if os.path.exists(stub):
+            cmd += ["--undefined=__ngage_debugstub_start", stub, os.path.join(cfg.implib_dir, "efsrv.a")]
+        elif o.verbose:
+            sys.stderr.write("ngage: no debug stub (%s); run ngage-setup\n" % stub)
     for d in o.lib_dirs:
         cmd += ["-L", d]
     cmd += o.link_flags

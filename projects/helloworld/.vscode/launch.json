@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "HelloWorld.app on N-Gage (Bluetooth)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "args": [
+        "run",
+        "${workspaceFolder}/out/build/ngage-debug/HelloWorld.app"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      },
+      "osx": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      }
+    }
+  ]
+}

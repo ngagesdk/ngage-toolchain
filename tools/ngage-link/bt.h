@@ -36,11 +36,14 @@ enum nl_service {
 /* ngage-link service UUID 7d4e47a1-5c2b-4c1e-9a6f-0e4e4c000001, as in device/ngagelink/src/ngagelink.h */
 extern const unsigned char NL_AGENT_UUID[16];
 
+extern int nl_verbose;          /* set by -v */
+
 int bt_init(char *err, size_t errlen);
 int bt_parse_addr(const char *s, nl_addr *out);
 void bt_format_addr(const nl_addr *a, char out[18]);
 
-/* Inquiry (about 10 s).  Returns the number of devices or -1 with err set. */
+/* Inquiry (about 10 s), plus devices the system already knows (paired or
+ * remembered) even when they do not answer the inquiry.  Returns the number of devices or -1 with err set. */
 int bt_scan(nl_device *out, int max, char *err, size_t errlen);
 
 /* Connects to a service of the phone.  On failure returns NL_BAD_SOCKET with err
@@ -61,6 +64,11 @@ int sock_recv_all(nl_socket s, void *buf, size_t len, int timeout_ms);
 /* reads what is available, at most len bytes; same results, >0 = bytes */
 int sock_recv_some(nl_socket s, void *buf, size_t len, int timeout_ms);
 void sock_close(nl_socket s);
+/* gdb server side: listen on 127.0.0.1:port, accept one client (NL_BAD_SOCKET on timeout) */
+nl_socket tcp_listen_local(int port, char *err, size_t errlen);
+nl_socket tcp_accept(nl_socket listener, int timeout_ms);
+/* waits until a and/or b are readable: bit 0 = a, bit 1 = b, 0 = timeout, -1 = error */
+int sock_wait2(nl_socket a, nl_socket b, int timeout_ms);
 const char *sock_error_text(void);
 
 #endif

@@ -177,3 +177,64 @@ const char *sock_error_text(void)
     return strerror(errno);
 #endif
 }
+
+nl_socket tcp_listen_local(int port, char *err, size_t errlen)
+{
+    struct sockaddr_in a;
+    int one = 1;
+    nl_socket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == NL_BAD_SOCKET) {
+        snprintf(err, errlen, "cannot create a socket (%s)", sock_error_text());
+        return NL_BAD_SOCKET;
+    }
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons((unsigned short)port);
+    a.sin_addr.s_addr = htonl(0x7F000001);      /* localhost only: gdb runs on this computer */
+    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 1) != 0) {
+        snprintf(err, errlen, "cannot listen on localhost:%d (%s)", port, sock_error_text());
+        sock_close(s);
+        return NL_BAD_SOCKET;
+    }
+    return s;
+}
+
+nl_socket tcp_accept(nl_socket listener, int timeout_ms)
+{
+    nl_socket s;
+    int one = 1;
+    if (wait_readable(listener, timeout_ms) <= 0)
+        return NL_BAD_SOCKET;
+    s = accept(listener, NULL, NULL);
+    if (s != NL_BAD_SOCKET)
+        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
+    return s;
+}
+
+int sock_wait2(nl_socket a, nl_socket b, int timeout_ms)
+{
+    fd_set rf;
+    struct timeval tv;
+    int r, out = 0;
+    for (;;) {
+        FD_ZERO(&rf);
+        FD_SET(a, &rf);
+        FD_SET(b, &rf);
+        tv.tv_sec = timeout_ms / 1000;
+        tv.tv_usec = (timeout_ms % 1000) * 1000;
+        r = select((int)(a > b ? a : b) + 1, &rf, NULL, NULL, timeout_ms < 0 ? NULL : &tv);
+#ifndef _WIN32
+        if (r < 0 && errno == EINTR)
+            continue;
+#endif
+        break;
+    }
+    if (r < 0)
+        return -1;
+    if (FD_ISSET(a, &rf))
+        out |= 1;
+    if (FD_ISSET(b, &rf))
+        out |= 2;
+    return out;
+}

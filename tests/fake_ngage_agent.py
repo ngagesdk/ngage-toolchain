@@ -7,6 +7,10 @@ protocol over TCP, so ngage-link can be tested without a phone.
 Phone drives map to DIR/C and DIR/E.  Started programs "exit" at once with
 Kill 0, or with a USER 42 panic if their name contains "panic".  Opened SIS
 files are listed in DIR/installed.txt.
+
+Programs started for debugging get a pretend debug stub: their E32 image is
+"loaded" (code at 0x00A00000, data at 0x00400000), stopped at the start, and
+continuing "runs" to the lowest breakpoint planted, or exits when there is none.
 """
 import argparse
 import os
@@ -18,7 +22,53 @@ import zlib
 
 HDR = struct.Struct("<2sBBHI")
 KERR = dict(none=0, not_found=-1, not_supported=-5, in_use=-14, not_ready=-18, corrupt=-20, disk_full=-26,
-            bad_name=-28, path_not_found=-12)
+            bad_name=-28, path_not_found=-12, bad_descriptor=-38, access_denied=-21)
+
+
+class Debuggee:
+    """A program as the debug stub presents it: relocated code, data, a stack and registers."""
+
+    def __init__(self, image, pid):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
+        from ngage import e32image
+        img = e32image.parse(image)
+        h = img["header"]
+        self.pid = pid
+        self.code_link, self.data_link, self.entry = h["code_base"], h["data_base"], h["entry"]
+        self.code_new, self.data_run = 0x00A00000, 0x00400000
+        self.code = bytearray(img["code"])
+        self.data = bytearray(img["data"]) + bytearray(h["bss_size"])
+        cs = len(self.code)
+        for sec, rel in ((self.code, img["code_relocs"]), (self.data, img["data_relocs"])):
+            for off, _t in rel:
+                v = struct.unpack_from("<I", sec, off)[0]
+                if self.code_link <= v < self.code_link + cs:
+                    v += self.code_new - self.code_link
+                else:
+                    v += self.data_run - self.data_link
+                struct.pack_into("<I", sec, off, v & 0xFFFFFFFF)
+        self.stack = bytearray(0x2000)
+        self.regs = [0] * 17
+        self.regs[13] = 0x00601F00
+        self.regs[15] = self.code_new + self.entry
+        self.regs[16] = 0x10
+
+    def region(self, addr, n):
+        for base, mem in ((self.code_new, self.code), (self.data_run, self.data), (0x00600000, self.stack)):
+            if base <= addr and addr + n <= base + len(mem):
+                return base, mem
+        return None, None
+
+    def read(self, addr, n):
+        base, mem = self.region(addr, n)
+        return None if mem is None else bytes(mem[addr - base:addr - base + n])
+
+    def write(self, addr, data):
+        base, mem = self.region(addr, len(data))
+        if mem is None:
+            return False
+        mem[addr - base:addr - base + len(data)] = data
+        return True
 
 
 class Agent:
@@ -28,6 +78,7 @@ class Agent:
         self.put = None
         self.pid = 100
         self.shutdown = False
+        self.dbg = None
         for d in ("C", "E"):
             os.makedirs(os.path.join(root, d), exist_ok=True)
 
@@ -65,7 +116,7 @@ class Agent:
 
     def dispatch(self, conn, ch, typ, seq, p):
         if (ch, typ) == (0, 1):  # HELLO
-            out = struct.pack("<HHB", 1, 1, 2)
+            out = struct.pack("<HHB", 1, 3, 2)
             for d in "CE":
                 out += struct.pack("<BII", ord(d), self.free_kb, 65536)
             return out + self.pstr("E:\\system\\programs\\ngagelinksrv.exe") + self.pstr("ngage-link")
@@ -148,7 +199,21 @@ class Agent:
             with open(os.path.join(self.root, "started.txt"), "a") as log:
                 log.write("%s|%s\n" % (path, args))
             return None
+        if (ch, typ) == (2, 4):  # START_DEBUG
+            path, pos = self.string(p, 0)
+            if not os.path.isfile(self.local(path)):
+                raise KeyError("not_found")
+            self.pid += 1
+            self.dbg = Debuggee(open(self.local(path), "rb").read(), self.pid)
+            self.reply(conn, ch, typ, seq, 0, struct.pack("<I", self.pid))
+            self.send(conn, 3, 0x81, 0, struct.pack("<III", 1, 100, self.dbg.regs[15]))
+            return None
+        if ch == 3:
+            return self.debug(conn, typ, seq, p)
         if (ch, typ) == (2, 2):  # KILL
+            if self.dbg:
+                self.send(conn, 2, 0x81, 0, struct.pack("<IBi", self.dbg.pid, 0, -3) + self.pstr("Kill"))
+                self.dbg = None
             return b""
         if (ch, typ) == (2, 3):  # INSTALL
             path, _ = self.string(p, 0)
@@ -157,6 +222,48 @@ class Agent:
             with open(os.path.join(self.root, "installed.txt"), "a") as log:
                 log.write(path + "\n")
             return b""
+        raise KeyError("not_supported")
+
+    def debug(self, conn, typ, seq, p):
+        d = self.dbg
+        if d is None:
+            raise KeyError("not_ready")
+        if typ == 1:  # INFO
+            return struct.pack("<8I", d.code_new, d.code_link, len(d.code), d.data_run, d.data_link, len(d.data), d.pid, 1)
+        if typ == 2:  # READ
+            addr, n = struct.unpack_from("<II", p)
+            data = d.read(addr, n)
+            if data is None:
+                raise KeyError("bad_descriptor")
+            return data
+        if typ == 3:  # WRITE
+            (addr,) = struct.unpack_from("<I", p)
+            if not d.write(addr, p[4:]):
+                raise KeyError("access_denied")
+            return b""
+        if typ == 4:  # REGS
+            return struct.pack("<17I", *d.regs)
+        if typ == 5:  # SET_REGS
+            regs = list(struct.unpack_from("<17I", p, 4))
+            regs[13] = d.regs[13]
+            d.regs = regs
+            return b""
+        if typ == 6:  # RESUME
+            self.reply(conn, 3, typ, seq, 0)
+            bps = sorted(a for a in range(d.code_new, d.code_new + len(d.code), 4)
+                         if d.read(a, 4) == b"\xf0\x01\xf0\xe7" and a != d.regs[15])
+            if bps:
+                d.regs[15] = bps[0]
+                d.regs[14] = d.code_new + d.entry
+                self.send(conn, 3, 0x81, 0, struct.pack("<III", 1, 6, bps[0]))
+            else:
+                self.send(conn, 2, 0x81, 0, struct.pack("<IBi", d.pid, 0, 0) + self.pstr("Kill"))
+                self.dbg = None
+            return None
+        if typ == 7:  # SUSPEND
+            self.reply(conn, 3, typ, seq, 0)
+            self.send(conn, 3, 0x81, 0, struct.pack("<III", 1, 101, d.regs[15]))
+            return None
         raise KeyError("not_supported")
 
     def serve(self, conn):

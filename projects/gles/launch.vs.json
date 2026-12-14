@@ -1,0 +1,50 @@
+{
+  "version": "0.2.1",
+  "defaults": {},
+  "configurations": [
+    {
+      "type": "cppdbg",
+      "name": "Debug gles.exe on N-Gage (Bluetooth)",
+      "project": "CMakeLists.txt",
+      "projectTarget": "gles.exe",
+      "cwd": "${workspaceRoot}",
+      "program": "${cmake.buildRoot}\\gles.exe.elf",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceRoot}\\ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceRoot}\\ngage-link.exe",
+      "debugServerArgs": "debug ${cmake.buildRoot}\\gles.exe",
+      "serverStarted": "listening on port 2345",
+      "filterStdout": true,
+      "filterStderr": true,
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ]
+    },
+    {
+      "type": "default",
+      "project": "ngage-link.exe",
+      "name": "gles.exe on N-Gage (Bluetooth)",
+      "args": [
+        "run",
+        "--build",
+        "out\\build\\ngage-debug\\gles.exe"
+      ],
+      "debugType": "native"
+    },
+    {
+      "type": "default",
+      "project": "ngage-link.exe",
+      "name": "gles.exe deploy to N-Gage (Bluetooth)",
+      "args": [
+        "deploy",
+        "--build",
+        "out\\build\\ngage-debug\\gles.exe"
+      ],
+      "debugType": "native"
+    }
+  ]
+}

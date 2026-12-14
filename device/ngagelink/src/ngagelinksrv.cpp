@@ -32,6 +32,7 @@
 #include <apacmdln.h>
 
 #include "ngagelink.h"
+#include "ngagedbg.h"
 
 _LIT(KMutexName, "NGageLinkAgent");
 _LIT(KRfcommName, "RFCOMM");
@@ -146,8 +147,14 @@ private:
     void MkDirL(TReader& aIn);
     void ListL(TReader& aIn);
     void GetL(TReader& aIn);
-    void StartL(TReader& aIn);
+    void StartL(TReader& aIn, TBool aDebug = EFalse);
     void InstallL(TReader& aIn);
+    // debugging: relay between the PC and the debug stub in the program
+    void EnsureDebugL();
+    void DebugRequestL();
+    void DebugEventL();
+    void DebugReset();
+    TBool DebugPending() const { return iDbgReady && iDbgStatus != KRequestPending; }
     // programs
     void KillProgram();
     void ProgramExitedL();
@@ -157,6 +164,7 @@ private:
     void AbortPut();
     TUint32 Crc(TUint32 aCrc, const TDesC8& aData);
     void Notify(const TDesC& aText);
+    void Log(const TDesC& aText, TInt aCode = 0);
 
 private:
     RFs iFs;
@@ -202,10 +210,50 @@ private:
     TUint iProgramId;
 
     TUint32 iCrcTable[256];
+
+    // debugging (see ngagedbg.h)
+    TBool iDbgReady;
+    RChunk iDbgChunk;
+    TNlDbgBox* iBox;
+    RSemaphore iDbgToStub;
+    RSemaphore iDbgToAgent;
+    RSemaphore iDbgArmed;             // the waiter thread may complete iDbgStatus again
+    TRequestStatus iDbgStatus;        // completed by the waiter thread when the stub sent something
+
+    // E:\ngage-link\agent.log: start-up steps and errors, for troubleshooting
+    RFile iLogFile;
+    TBool iLogOpen;
+    TPtrC iStage;                     // start-up step in progress
     };
 
+// Waits on the stub's semaphore and wakes the agent's main thread, which
+// only waits with User::WaitForAnyRequest().
+struct TDbgWaiter
+    {
+    TThreadId iMain;
+    TRequestStatus* iStatus;
+    RSemaphore* iToAgent;
+    RSemaphore* iArmed;
+    };
+
+static TInt DbgWaiter(TAny* aPtr)
+    {
+    TDbgWaiter w = *(TDbgWaiter*)aPtr;
+    delete (TDbgWaiter*)aPtr;
+    RThread main;
+    if (main.Open(w.iMain) != KErrNone)
+        return KErrNotFound;
+    for (;;)
+        {
+        w.iToAgent->Wait();
+        TRequestStatus* st = w.iStatus;
+        main.RequestComplete(st, KErrNone);
+        w.iArmed->Wait();             // until the main thread took the message
+        }
+    }
+
 CAgent::CAgent()
-    : iPayload(0, 0), iOut(0, 0)
+    : iPayload(0, 0), iOut(0, 0), iStage(KNullDesC)
     {
     }
 
@@ -224,11 +272,22 @@ CAgent::~CAgent()
     delete iPayloadBuf;
     delete iOutBuf;
     delete iSendBuf;
+    if (iLogOpen)
+        iLogFile.Close();
     }
 
 void CAgent::ConstructL()
     {
     User::LeaveIfError(iFs.Connect());
+    // the log goes to the memory card only (never fill C:); no card, no log
+    _LIT(KLogDir, "E:\\ngage-link\\");
+    _LIT(KLogFile, "E:\\ngage-link\\agent.log");
+    iFs.MkDirAll(KLogDir);
+    if (iLogFile.Replace(iFs, KLogFile, EFileWrite | EFileShareAny) == KErrNone)
+        iLogOpen = ETrue;
+    TBuf<64> version;
+    version.Format(_L("agent version %d, protocol %d"), KNlAgentVersion, KNlProtocolVersion);
+    Log(version);
     iPayloadBuf = HBufC8::NewL(KMaxPayload);
     iPayload.Set((TUint8*)iPayloadBuf->Ptr(), 0, 0);
     iOutBuf = HBufC8::NewL(KMaxPayload - 4);
@@ -255,24 +314,53 @@ TUint32 CAgent::Crc(TUint32 aCrc, const TDesC8& aData)
 void CAgent::Notify(const TDesC& aText)
     {
     User::InfoPrint(aText);
+    Log(aText);
+    }
+
+void CAgent::Log(const TDesC& aText, TInt aCode)
+    {
+    if (!iLogOpen)
+        return;
+    TBuf8<160> line;
+    TTime now;
+    now.HomeTime();
+    TDateTime t = now.DateTime();
+    line.Format(_L8("%02d:%02d:%02d "), t.Hour(), t.Minute(), t.Second());
+    for (TInt i = 0; i < aText.Length() && line.Length() < 140; i++)
+        line.Append((TUint8)(aText[i] < 0x80 ? aText[i] : '?'));
+    if (aCode != 0)
+        line.AppendFormat(_L8(" (error %d)"), aCode);
+    line.Append(_L8("\r\n"));
+    iLogFile.Write(line);
+    iLogFile.Flush();
     }
 
 // ---------------------------------------------------------------- listening
 
 void CAgent::StartListeningL()
     {
+    iStage.Set(_L("socket server"));
     User::LeaveIfError(iSockServ.Connect());
+    iStage.Set(_L("RFCOMM socket"));
     User::LeaveIfError(iListener.Open(iSockServ, KRfcommName));
+    iListening = ETrue;
     TInt channel = 0;
+    iStage.Set(_L("free RFCOMM channel"));
     User::LeaveIfError(iListener.GetOpt(KRFCOMMGetAvailableServerChannel, KSolBtRFCOMM, channel));
     TBTSockAddr addr;
     addr.SetPort(channel);
+    iStage.Set(_L("bind"));
     User::LeaveIfError(iListener.Bind(addr));
+    iStage.Set(_L("listen"));
     User::LeaveIfError(iListener.Listen(1));
-    iListening = ETrue;
     iChannel = channel;
+    iStage.Set(_L("security settings"));
     SetSecurityL(channel);
+    iStage.Set(_L("SDP record"));
     AdvertiseL(channel);
+    TBuf<48> msg;
+    msg.Format(_L("listening on RFCOMM channel %d"), channel);
+    Log(msg);
     }
 
 void CAgent::StopListening()
@@ -365,6 +453,9 @@ void CAgent::RunL()
         TRAPD(err, StartListeningL());
         if (err != KErrNone)
             {
+            TBuf<64> msg(_L("start failed at "));
+            msg.Append(iStage);
+            Log(msg, err);
             StopListening();
             User::After(KRetryDelay);
             continue;
@@ -384,6 +475,8 @@ void CAgent::RunL()
             for (;;)
                 {
                 User::WaitForAnyRequest();
+                if (DebugPending())
+                    DebugEventL();        // nobody to forward it to: just take it
                 if (status != KRequestPending)
                     break;
                 if (iProcessOpen && iLogonStatus != KRequestPending)
@@ -391,6 +484,7 @@ void CAgent::RunL()
                 }
             if (status.Int() != KErrNone)
                 {
+                Log(_L("accept failed, restarting"), status.Int());
                 iConn.Close();
                 iConnected = EFalse;
                 break;                    // listener broken (Bluetooth switched off?): start again
@@ -399,6 +493,8 @@ void CAgent::RunL()
             iServing = ETrue;
             TRAPD(serveErr, ServeL());
             iServing = EFalse;
+            if (serveErr != KErrNone)
+                Log(_L("connection ended"), serveErr);
             AbortPut();
             iConn.Close();
             iConnected = EFalse;
@@ -460,6 +556,10 @@ void CAgent::ServeL()
                 return;
             IssueRead();
             }
+        else if (DebugPending())
+            {
+            DebugEventL();
+            }
         else if (iProcessOpen && iLogonStatus != KRequestPending)
             {
             ProgramExitedL();
@@ -520,7 +620,13 @@ void CAgent::HandleFrameL()
         ReplyL(KErrNone);
         break;
     case (KNlChanProcess << 8) | KNlInstall: InstallL(in); break;
+    case (KNlChanProcess << 8) | KNlStartDebug: StartL(in, ETrue); break;
     default:
+        if (iChan == KNlChanDebug)
+            {
+            DebugRequestL();
+            break;
+            }
         ReplyL(KErrNotSupported);
         break;
         }
@@ -871,6 +977,7 @@ void CAgent::KillProgram()
     User::WaitForRequest(iLogonStatus);   // the logon completes when the process dies
     iProcess.Close();
     iProcessOpen = EFalse;
+    DebugReset();
     }
 
 void CAgent::ProgramExitedL()
@@ -881,6 +988,7 @@ void CAgent::ProgramExitedL()
     TExitCategoryName category = iProcess.ExitCategory();
     iProcess.Close();
     iProcessOpen = EFalse;
+    DebugReset();
     if (!iServing)
         return;                          // no PC connected: nothing to report
     TBuf8<128> ev;
@@ -891,7 +999,7 @@ void CAgent::ProgramExitedL()
     TRAPD(ignore, SendFrameL(KNlChanProcess, KNlExited, 0, ev));
     }
 
-void CAgent::StartL(TReader& aIn)
+void CAgent::StartL(TReader& aIn, TBool aDebug)
     {
     TFileName path;
     TBuf<256> args;
@@ -906,6 +1014,17 @@ void CAgent::StartL(TReader& aIn)
     KillProgram();
     TParsePtrC parse(path);
     TThreadId tid;
+    if (aDebug)
+        {
+        TRAP(err, EnsureDebugL());
+        if (err == KErrNone && parse.Ext().CompareF(_L(".app")) == 0)
+            err = KErrNotSupported;       // debugging .app files: not yet
+        if (err != KErrNone)
+            {
+            ReplyL(err);
+            return;
+            }
+        }
     if (parse.Ext().CompareF(_L(".app")) == 0)
         {
         // .app files are DLLs: apparc starts them in their own process
@@ -943,6 +1062,13 @@ void CAgent::StartL(TReader& aIn)
     else
         {
         err = iProcess.Create(path, args);
+        if (err == KErrNone && aDebug)
+            {
+            // the stub in the program attaches when its id matches (Debug builds only)
+            DebugReset();
+            iBox->iTargetPid = iProcess.Id();
+            iBox->iState = KNlDbgWanted;
+            }
         if (err == KErrNone)
             iProcess.Resume();
         }
@@ -954,6 +1080,95 @@ void CAgent::StartL(TReader& aIn)
         Put32(iOut, iProgramId);
         }
     ReplyL(err);
+    }
+
+// ---------------------------------------------------------------- debugging
+
+void CAgent::EnsureDebugL()
+    {
+    if (iDbgReady)
+        return;
+    TInt err = iDbgChunk.CreateGlobal(KNlDbgChunk, KNlDbgChunkSize, KNlDbgChunkSize);
+    if (err == KErrAlreadyExists)
+        err = iDbgChunk.OpenGlobal(KNlDbgChunk, EFalse);
+    User::LeaveIfError(err);
+    iBox = (TNlDbgBox*)iDbgChunk.Base();
+    Mem::FillZ(iBox, sizeof(TNlDbgBox));
+    iBox->iMagic = KNlDbgMagic;
+    iBox->iVersion = KNlDbgVersion;
+    err = iDbgToStub.CreateGlobal(KNlDbgToStub, 0);
+    if (err == KErrAlreadyExists)
+        err = iDbgToStub.OpenGlobal(KNlDbgToStub);
+    User::LeaveIfError(err);
+    err = iDbgToAgent.CreateGlobal(KNlDbgToAgent, 0);
+    if (err == KErrAlreadyExists)
+        err = iDbgToAgent.OpenGlobal(KNlDbgToAgent);
+    User::LeaveIfError(err);
+    User::LeaveIfError(iDbgArmed.CreateLocal(0));
+    iDbgStatus = KRequestPending;
+    TDbgWaiter* w = new (ELeave) TDbgWaiter;
+    w->iMain = RThread().Id();
+    w->iStatus = &iDbgStatus;
+    w->iToAgent = &iDbgToAgent;
+    w->iArmed = &iDbgArmed;
+    RThread waiter;
+    err = waiter.Create(_L("NGLinkDbgWait"), DbgWaiter, 0x1000, NULL, w);
+    if (err != KErrNone)
+        {
+        delete w;
+        User::Leave(err);
+        }
+    waiter.Resume();
+    waiter.Close();
+    iDbgReady = ETrue;
+    }
+
+void CAgent::DebugReset()
+    {
+    if (!iDbgReady)
+        return;
+    iBox->iState = KNlDbgIdle;
+    iBox->iTargetPid = 0;
+    iBox->iToStub.iBusy = 0;
+    }
+
+void CAgent::DebugRequestL()
+    {
+    if (!iDbgReady || iBox->iState != KNlDbgAttached || iPayload.Length() > KNlDbgMaxData)
+        {
+        ReplyL(iDbgReady && iPayload.Length() > KNlDbgMaxData ? KErrTooBig : KErrNotReady);
+        return;
+        }
+    TNlDbgSlot& slot = iBox->iToStub;
+    for (TInt i = 0; slot.iBusy && i < 1000; i++)
+        User::After(2000);            // the stub takes the previous request first
+    if (slot.iBusy)
+        {
+        ReplyL(KErrServerBusy);
+        return;
+        }
+    slot.iType = iType;
+    slot.iSeq = iSeq;
+    slot.iLength = iPayload.Length();
+    Mem::Copy(slot.iData, iPayload.Ptr(), iPayload.Length());
+    slot.iBusy = 1;
+    iDbgToStub.Signal();              // the stub replies itself, through DebugEventL()
+    }
+
+void CAgent::DebugEventL()
+    {
+    // iDbgStatus has completed and its signal was taken by WaitForAnyRequest()
+    TNlDbgSlot& slot = iBox->iToAgent;
+    TBool have = slot.iBusy && slot.iLength <= (TUint32)KNlDbgMaxData;
+    TUint type = slot.iType, seq = slot.iSeq;
+    TPtrC8 data(slot.iData, have ? slot.iLength : 0);
+    TInt err = KErrNone;
+    if (have && iServing)
+        TRAP(err, SendFrameL(KNlChanDebug, type, seq, data));
+    slot.iBusy = 0;
+    iDbgStatus = KRequestPending;
+    iDbgArmed.Signal();
+    User::LeaveIfError(err);
     }
 
 void CAgent::InstallL(TReader& aIn)
