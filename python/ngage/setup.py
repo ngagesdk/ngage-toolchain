@@ -318,6 +318,89 @@ def build_windows_launchers(cfg, verbose=False):
     print("      built bin/ngage-*.exe launchers")
 
 
+def build_ngage_link(cfg, verbose=False):
+    """bin/ngage-link: host side of the Bluetooth deploy tool (plain C, built with the host compiler).
+
+    A compiler only counts if the program it built runs: an old gcc on PATH (such as the SDK's
+    GCC 2.9 on Windows) can return 0 without producing anything usable."""
+    src = os.path.join(ROOT, "tools", "ngage-link")
+    out = os.path.join(ROOT, "bin", "ngage-link" + EXE)
+    srcs = [os.path.join(src, f) for f in
+            ("ngage-link.c", "bt_common.c", "bt_windows.c" if os.name == "nt" else "bt_linux.c")]
+    deps = srcs + [os.path.join(src, "bt.h")]
+    if os.path.exists(out) and all(os.path.getmtime(out) >= os.path.getmtime(d) for d in deps):
+        return True
+    if os.name == "nt":
+        # the LLVM clang setup already uses first, then a MinGW gcc
+        cands = [cfg.tool("clang"), os.environ.get("CC"), shutil.which("clang"), shutil.which("gcc")]
+    else:
+        cands = [os.environ.get("CC"), shutil.which("cc"), shutil.which("gcc"), shutil.which("clang"),
+                 cfg.tool("clang")]
+    errors, tried = [], set()
+    for cc in cands:
+        if not cc:
+            continue
+        cc = cc if os.path.isabs(cc) else (shutil.which(cc) or cc)
+        if cc in tried or not os.path.exists(cc):
+            continue
+        tried.add(cc)
+        cmd = [cc, "-std=c99", "-O2", "-o", out] + srcs
+        if os.name == "nt":
+            cmd.append("-lws2_32")
+            if "gcc" in os.path.basename(cc).lower():
+                cmd.append("-static")       # no MinGW runtime DLLs next to bin/ngage-link.exe
+        if os.path.exists(out):
+            os.remove(out)
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        msg = r.stdout.decode(errors="replace").strip()
+        ok = r.returncode == 0 and os.path.exists(out)
+        if ok:
+            try:
+                ok = b"ngage-link" in subprocess.run([out, "--version"], stdout=subprocess.PIPE,
+                                                     stderr=subprocess.STDOUT, timeout=30).stdout
+            except (OSError, subprocess.SubprocessError):
+                ok = False
+        if ok:
+            if verbose and msg:
+                print(msg)
+            print("      built bin/ngage-link%s (%s)" % (EXE, os.path.basename(cc)))
+            return True
+        if os.path.exists(out):
+            os.remove(out)
+        errors.append("%s:\n          %s" % (cc, "\n          ".join((msg or "no output").splitlines()[:6])))
+    print("ngage-setup: error: cannot build bin/ngage-link%s. Tried:\n        %s" %
+          (EXE, "\n        ".join(errors) or "no C compiler found"), file=sys.stderr)
+    return False
+
+
+def build_ngage_link_agent(cfg, verbose=False):
+    """lib/ngagelink/ngagelink.sis: the phone side of ngage-link, built with this toolchain."""
+    if not os.path.exists(cfg.gcc2_cc1plus):
+        print("      ngage-link agent: skipped (needs the GCC2 backend)")
+        return False
+    cmake = shutil.which("cmake")
+    if not cmake or not shutil.which("ninja"):
+        print("      ngage-link agent: skipped (needs cmake and ninja)")
+        return False
+    build = os.path.join(ROOT, "build", "ngagelink")
+    out = os.path.join(ROOT, "lib", "ngagelink")
+    env = dict(os.environ, NGAGESDK=ROOT)
+    try:
+        sh([cmake, "-G", "Ninja", "-S", os.path.join(ROOT, "device", "ngagelink"), "-B", build,
+            "-DCMAKE_TOOLCHAIN_FILE=" + os.path.join(ROOT, "cmake", "ngage-toolchain.cmake"),
+            "-DNGAGE_LINK_TARGETS=OFF"], verbose, env=env,
+           stdout=None if verbose else subprocess.DEVNULL)
+        sh([cmake, "--build", build], verbose, env=env, stdout=None if verbose else subprocess.DEVNULL)
+    except (subprocess.CalledProcessError, OSError) as e:
+        print("      ngage-link agent: build failed (%s); run with -v for details" % e)
+        return False
+    os.makedirs(out, exist_ok=True)
+    for f in ("ngagelink.sis", "ngagelinksrv.exe", "ngagelink.mdl"):
+        shutil.copy2(os.path.join(build, f), os.path.join(out, f))
+    print("      built lib/ngagelink/ngagelink.sis (phone agent)")
+    return True
+
+
 def install_sdk_windows_backend(cfg):
     """Windows: use the SDK's own GCC 2.9x cc1/cc1plus (Cygwin build) and Win32 tools when nothing was built."""
     if os.name != "nt" or not cfg.sdk:
@@ -355,6 +438,8 @@ def main(argv=None):
                     help="(re)build SDL3, SDL3_mixer and zlib into sdk/extras (default: when missing)")
     ap.add_argument("--no-extras", action="store_true", help="do not build SDL3, SDL3_mixer and zlib")
     ap.add_argument("--runtime-only", action="store_true")
+    ap.add_argument("--ngage-link-only", action="store_true",
+                    help="only (re)build ngage-link: bin/ngage-link and the phone agent lib/ngagelink/ngagelink.sis")
     ap.add_argument("--offline", action="store_true", help="never download anything")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -384,7 +469,7 @@ def main(argv=None):
     cfg = Config()
     missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
     if missing and os.name == "nt" and not a.offline and not a.llvm_bin:
-        print("[0/6] LLVM %s (no full LLVM found; about 1 GB, downloaded once)" % WINDOWS_LLVM_VERSION)
+        print("[0/7] LLVM %s (no full LLVM found; about 1 GB, downloaded once)" % WINDOWS_LLVM_VERSION)
         fetch_llvm_windows(os.path.join(ROOT, "llvm"))
         if data.pop("llvm_bin", None):
             json.dump(data, open(cfgp, "w"), indent=1)
@@ -396,7 +481,11 @@ def main(argv=None):
               "  On Windows, run without --offline to download it."
               % ", ".join(missing), file=sys.stderr)
         return 1
-    print("[1/6] runtime libraries")
+    if a.ngage_link_only:
+        print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
+        ok = build_ngage_link(cfg, a.verbose)
+        return 0 if build_ngage_link_agent(cfg, a.verbose) and ok else 1
+    print("[1/7] runtime libraries")
     build_windows_launchers(cfg, a.verbose)
     build_runtime(cfg, a.verbose)
     if a.runtime_only:
@@ -405,19 +494,19 @@ def main(argv=None):
         if a.offline:
             print("ngage-setup: SDK missing and --offline given", file=sys.stderr)
             return 1
-        print("[2/6] fetching the N-Gage SDK (github.com/ngagesdk/sdk)")
+        print("[2/7] fetching the N-Gage SDK (github.com/ngagesdk/sdk)")
         fetch_github_zip("ngagesdk/sdk", "main", os.path.join(ROOT, "sdk", "sdk"))
         cfg = Config()
     else:
-        print("[2/6] SDK: %s" % cfg.sdk)
+        print("[2/7] SDK: %s" % cfg.sdk)
     tools_dir = os.path.join(ROOT, "sdk", "tools")
     if not os.path.isdir(tools_dir) and not a.offline:
-        print("[3/6] fetching SDK tools (github.com/ngagesdk/tools)")
+        print("[3/7] fetching SDK tools (github.com/ngagesdk/tools)")
         fetch_github_zip("ngagesdk/tools", "main", tools_dir)
         build_sdk_tools(tools_dir, a.verbose)
     else:
-        print("[3/6] SDK tools: %s" % (tools_dir if os.path.isdir(tools_dir) else "not installed"))
-    print("[4/6] import libraries and static libraries")
+        print("[3/7] SDK tools: %s" % (tools_dir if os.path.isdir(tools_dir) else "not installed"))
+    print("[4/7] import libraries and static libraries")
     from . import implib
     args = ["--sdk-lib", cfg.sdk_lib, "--out", cfg.implib_dir, "--vfsoverlay", cfg.vfs]
     for d in cfg.sdk_include:
@@ -426,7 +515,7 @@ def main(argv=None):
         args += ["--llvm-bin", cfg.llvm_bin]
     implib.main(args)
     convert_static_libs(cfg, a.verbose)
-    print("[5/6] GCC2 backend and legacy tools")
+    print("[5/7] GCC2 backend and legacy tools")
     tools_out = os.path.join(ROOT, "libexec", "tools")
     if not a.legacy_sources and not a.with_gcc2 and not a.offline and os.name != "nt":
         # Windows uses the SDK's own compiler and tool binaries (install_sdk_windows_backend);
@@ -454,10 +543,15 @@ def main(argv=None):
     print("      GCC2 backend: %s" % ("installed" if os.path.exists(Config().gcc2_cc1plus) else
                                        "missing (C++ needs it by default; see docs/LEGACY-SOURCES.md)"))
     if a.with_extras or (not a.no_extras and not a.offline and not Config().extras):
-        print("[6/6] building SDL3 and SDL3_mixer")
+        print("[6/7] building SDL3 and SDL3_mixer")
         sh([sys.executable, os.path.join(ROOT, "tools", "build_extras.py")], a.verbose)
     else:
-        print("[6/6] extras: %s" % ("present" if Config().extras else "not built (--no-extras / --offline)"))
+        print("[6/7] extras: %s" % ("present" if Config().extras else "not built (--no-extras / --offline)"))
+    print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
+    link_ok = build_ngage_link(Config(), a.verbose)
+    build_ngage_link_agent(Config(), a.verbose)
+    if not link_ok:
+        return 1
     print("ngage-setup: done.  CMake toolchain file: %s" % os.path.join(ROOT, "cmake", "ngage-toolchain.cmake"))
     return 0
 

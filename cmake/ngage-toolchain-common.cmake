@@ -53,6 +53,7 @@ set(NGAGE_GCC2  "${NGAGESDK_ROOT}/bin/ngage-g++2${_ngage_x}")
 set(NGAGE_GCC2C "${NGAGESDK_ROOT}/bin/ngage-gcc2${_ngage_x}")
 set(NGAGE_RCOMP "${NGAGESDK_ROOT}/bin/ngage-rcomp${_ngage_x}")
 set(NGAGE_PNG2MBM "${NGAGESDK_ROOT}/bin/ngage-png2mbm${_ngage_x}")
+set(NGAGE_LINK  "${NGAGESDK_ROOT}/bin/ngage-link${_ngage_x}")
 
 # --- options ------------------------------------------------------------------
 # C++ backend: "gcc2" (default) compiles C++ with the original Symbian compiler
@@ -62,6 +63,7 @@ set(NGAGE_PNG2MBM "${NGAGESDK_ROOT}/bin/ngage-png2mbm${_ngage_x}")
 set(NGAGE_CXX_BACKEND "gcc2" CACHE STRING "C++ compiler backend: gcc2 or clang")
 set_property(CACHE NGAGE_CXX_BACKEND PROPERTY STRINGS gcc2 clang)
 option(NGAGE_FIXED_POINT "Favour fixed-point arithmetic (-ffixed-point)" ON)
+option(NGAGE_LINK_TARGETS "Add <target>-run and <target>-deploy targets (ngage-link, Bluetooth)" ON)
 
 if(NGAGE_LEGACY)
   set(CMAKE_C_COMPILER "${NGAGE_GCC2C}")
@@ -169,4 +171,7 @@ get_property(_ngage_deferred DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY NGAGE_IMPO
 if(NOT _ngage_deferred)
   set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY NGAGE_IMPORTS_DEFERRED TRUE)
   cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _ngage_import_sdk_libs)
+  if(NGAGE_LINK_TARGETS)
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _ngage_add_link_targets)
+  endif()
 endif()

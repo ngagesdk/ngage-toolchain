@@ -189,3 +189,39 @@ function(ngage_resource target rss)
   add_dependencies(${target} ${target}_${_name}_rsc)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endfunction()
+
+# ------------------------------------------------------------------ ngage-link (deploy over Bluetooth)
+
+# Every .exe and .app target gets <target>-deploy (copy changed files to the
+# phone) and <target>-run (deploy, start, report the exit), both through
+# ngage-link.  Called at the end of the top-level CMakeLists.txt; names the
+# project defines itself are left alone.  -DNGAGE_LINK_TARGETS=OFF turns it off.
+function(_ngage_link_targets_in dir)
+  get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(_t IN LISTS _targets)
+    get_target_property(_type ${_t} TYPE)
+    get_target_property(_suffix ${_t} SUFFIX)
+    if(NOT _type STREQUAL "EXECUTABLE")
+      continue()
+    endif()
+    if(_suffix AND NOT _suffix STREQUAL ".app" AND NOT _suffix STREQUAL ".exe")
+      continue()                                 # .mdl, .dll, ...: not startable
+    endif()
+    foreach(_what run deploy)
+      if(NOT TARGET ${_t}-${_what})
+        add_custom_target(${_t}-${_what}
+          COMMAND "${NGAGE_LINK}" ${_what} "$<TARGET_FILE:${_t}>"
+          DEPENDS ${_t} USES_TERMINAL VERBATIM
+          COMMENT "ngage-link ${_what} $<TARGET_FILE_NAME:${_t}>")
+      endif()
+    endforeach()
+  endforeach()
+  get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+  foreach(_d IN LISTS _subdirs)
+    _ngage_link_targets_in("${_d}")
+  endforeach()
+endfunction()
+
+function(_ngage_add_link_targets)
+  _ngage_link_targets_in("${CMAKE_SOURCE_DIR}")
+endfunction()
