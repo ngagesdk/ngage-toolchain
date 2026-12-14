@@ -226,9 +226,13 @@ function(_ngage_add_link_targets)
   _ngage_link_targets_in("${CMAKE_SOURCE_DIR}")
   # Visual Studio launches only programs inside the opened folder, so a
   # project with a launch.vs.json gets its own copies of ngage-link.exe and
-  # ngage-gdb.exe there (kept up to date at every configure, ignored by git).
+  # ngage-gdb.exe there (kept up to date at every configure, ignored by git), and ngage-link.sdk.
   if(CMAKE_HOST_WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/launch.vs.json" AND EXISTS "${NGAGE_LINK}")
     configure_file("${NGAGE_LINK}" "${CMAKE_SOURCE_DIR}/ngage-link.exe" COPYONLY)
     configure_file("${NGAGE_LINK}" "${CMAKE_SOURCE_DIR}/ngage-gdb.exe" COPYONLY)
+    # tells the copies where the SDK is (gdb in libexec/gdb, the phone agent in lib/ngagelink)
+    file(WRITE "${CMAKE_SOURCE_DIR}/ngage-link.sdk.tmp" "${NGAGESDK_ROOT}\n")
+    configure_file("${CMAKE_SOURCE_DIR}/ngage-link.sdk.tmp" "${CMAKE_SOURCE_DIR}/ngage-link.sdk" COPYONLY)
+    file(REMOVE "${CMAKE_SOURCE_DIR}/ngage-link.sdk.tmp")
   endif()
 endfunction()

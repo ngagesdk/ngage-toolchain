@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -545,12 +546,23 @@ static void save_device(const nl_addr *a, const char *name)
 }
 
 /* the SDK root: the directory above bin/ that holds this program */
+static int is_sdk_root(const char *dir)
+{
+    char p[1200];
+    snprintf(p, sizeof p, "%s/cmake/ngage-toolchain.cmake", dir);
+    return file_exists(p);
+}
+
+/* The SDK folder: normally the parent of bin/. A copy of ngage-link inside a project (made by CMake
+   for the Visual Studio launch entries) finds it through ngage-link.sdk next to it, which CMake
+   writes, or by looking in the folders above it; NGAGESDK comes last. */
 static void sdk_root(char *out, size_t n)
 {
-    char exe[1024];
+    char exe[1024], dir[1024];
     size_t len;
-    int i, up;
+    int i;
     const char *env = getenv("NGAGESDK");
+    FILE *f;
     exe[0] = 0;
 #ifdef _WIN32
     GetModuleFileNameA(NULL, exe, sizeof exe);
@@ -560,19 +572,47 @@ static void sdk_root(char *out, size_t n)
         exe[r > 0 ? r : 0] = 0;
     }
 #endif
-    len = strlen(exe);
-    for (up = 0; up < 2; up++) {          /* strip file name, then bin/ */
-        for (i = (int)len - 1; i >= 0 && exe[i] != '/' && exe[i] != '\\'; i--)
-            ;
-        if (i < 0)
-            break;
-        exe[i] = 0;
-        len = (size_t)i;
+    for (i = (int)strlen(exe) - 1; i >= 0 && exe[i] != '/' && exe[i] != '\\'; i--)
+        ;
+    exe[i > 0 ? i : 0] = 0;                 /* the folder of the program */
+    snprintf(dir, sizeof dir, "%s", exe);
+    {
+        char side[1100], line[900];
+        snprintf(side, sizeof side, "%s/ngage-link.sdk", exe);
+        if ((f = fopen(side, "r")) != NULL) {
+            if (fgets(line, sizeof line, f)) {
+                line[strcspn(line, "\r\n")] = 0;
+                if (line[0] && is_sdk_root(line)) {
+                    fclose(f);
+                    snprintf(out, n, "%s", line);
+                    return;
+                }
+            }
+            fclose(f);
+        }
     }
-    if (exe[0])
-        snprintf(out, n, "%s", exe);
-    else
-        snprintf(out, n, "%s", env ? env : ".");
+    while (dir[0]) {                          /* bin/.. first, then further up */
+        len = strlen(dir);
+        for (i = (int)len - 1; i >= 0 && dir[i] != '/' && dir[i] != '\\'; i--)
+            ;
+        if (i <= 0)
+            break;
+        dir[i] = 0;
+        if (is_sdk_root(dir)) {
+            snprintf(out, n, "%s", dir);
+            return;
+        }
+    }
+    if (env && *env) {
+        snprintf(out, n, "%s", env);
+        return;
+    }
+    /* not inside an SDK: the parent of the program's folder, as before */
+    for (i = (int)strlen(exe) - 1; i >= 0 && exe[i] != '/' && exe[i] != '\\'; i--)
+        ;
+    if (i > 0)
+        exe[i] = 0;
+    snprintf(out, n, "%s", exe[0] ? exe : ".");
 }
 
 static int find_agent_sis(char *out, size_t n)
@@ -2521,6 +2561,7 @@ int main(int argc, char **argv)
      * runtime rejects _IOLBF with size 0 as an invalid parameter and terminates
      * the program (0xC0000409); info() flushes after every line anyway. */
     setvbuf(stdout, NULL, _IOLBF, 0);
+    signal(SIGPIPE, SIG_IGN);       /* a closed gdb or phone socket is an error, not the end */
 #else
     output_to_debugger();
 #endif
