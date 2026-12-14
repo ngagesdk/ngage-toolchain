@@ -77,4 +77,5 @@ echo "building cc1 and cc1plus (this takes a few minutes)"
 # the make targets carry the host's executable suffix (cc1.exe on Windows)
 step make.log make cc1$EXE cc1plus$EXE
 cp cc1$EXE cc1plus$EXE "$PREFIX/"
+rm -f "$PREFIX/cygwin1.dll"   # left over from the SDK's Cygwin backend, if it was installed here
 echo "installed: $PREFIX/cc1plus$EXE"
