@@ -11,6 +11,7 @@ sdk/
 build/
 dist/
 bin/*.exe
+llvm/
 
 # editor and build output folders (as in the old SDK)
 .vs/

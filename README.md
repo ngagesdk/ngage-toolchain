@@ -65,6 +65,10 @@ python3 tools/make_release.py --platform linux --out dist
 Requirements: Python 3.8+, CMake 3.19+, Ninja, git, LLVM 17+ and a host C
 compiler (GCC/clang on Linux, MSYS2 MinGW on Windows).
 
+On Windows, `ngage-setup` downloads LLVM 18.1.8 (about 1 GB, once) into `llvm/`
+when no full LLVM is found. The official LLVM installer lacks `llvm-mc`, so it
+cannot be used; `--llvm-bin DIR` picks another full LLVM.
+
 `ngage-setup` downloads everything it needs: the N-Gage SDK, the GCC 2.9x
 source ([ngagesdk/gcc-539-2aeh-source](https://github.com/ngagesdk/gcc-539-2aeh-source)),
 the rcomp, bmconv, makesis and petran sources, and SDL3. It builds the GCC2
