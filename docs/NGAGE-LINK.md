@@ -23,8 +23,15 @@ It has two parts: `bin/ngage-link` on the PC and a small agent on the phone
    ngage-link setup
    ```
 
-   It finds the phone, starts pairing (enter the same passcode, for example
-   1234, on the PC and on the phone), then sends the agent to the phone.
+   It finds the phone, pairs with it and sends the agent to the phone.
+
+   **Passcode:** the N-Gage pairs with a passcode (Bluetooth 1.1), so the
+   phone asks for one once. On Windows, setup picks it and prints it, for
+   example *"when the N-Gage asks for a passcode, enter 4821 and press OK"*:
+   type that number on the phone, nothing on the PC. On Linux,
+   `bluetoothctl` asks in the terminal: type any number, for example 1234,
+   there and the same number on the phone. Paired once, the phone never
+   asks again.
 3. On the phone, accept the message, open it (Messaging > Inbox), install
    *ngage-link* and choose the memory card.
 
@@ -62,8 +69,47 @@ cmake --build build --target HelloWorld-run      # build, copy, start, wait
 cmake --build build --target HelloWorld-deploy   # build and copy only
 ```
 
-In Visual Studio pick the target in the build menu. `-DNGAGE_LINK_TARGETS=OFF`
-turns them off.
+`-DNGAGE_LINK_TARGETS=OFF` turns them off.
+
+The examples also carry IDE launch entries. In Visual Studio, pick
+"HelloWorld.app on N-Gage (Bluetooth)" in the Startup Item list and press F5.
+It runs `ngage-link run --build`, which builds first and then runs the program
+on the phone. Visual Studio only launches programs inside the opened folder, so
+configuring a project that has a `launch.vs.json` copies `ngage-link.exe` next
+to it (git ignores the copy). In VS Code, use Run > Start Debugging or the
+"N-Gage: run" test task. `--build` works from the command line too.
+
+## Debugging on the phone
+
+Debug builds (the `ngage-debug` preset, or `CMAKE_BUILD_TYPE=Debug`) of
+`.exe` programs can be debugged on the phone with breakpoints, stepping,
+variables and the call stack, from Visual Studio, VS Code or gdb.
+
+You need an ARM gdb on the PC, once: on Windows install the
+[Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+(`arm-none-eabi`, the default install folder is found by itself); on Linux
+`sudo apt install gdb-multiarch`. `ngage-gdb --version` checks it: `ngage-gdb`
+starts whichever gdb it finds.
+
+* **Visual Studio:** pick *"Debug minimal.exe on N-Gage (Bluetooth)"* in the
+  Startup Item list, set a breakpoint and press F5.
+* **VS Code:** Run > Start Debugging with *"Debug minimal.exe on N-Gage
+  (Bluetooth)"* (needs the C/C++ extension).
+* **Command line:**
+
+  ```sh
+  ngage-link debug out/build/ngage-debug/minimal.exe
+  ngage-gdb out/build/ngage-debug/minimal.exe.elf -ex "target remote :2345"
+  ```
+
+`ngage-link debug` copies the program, starts it stopped at the beginning and
+waits for gdb on port 2345 (`--port` changes it). The program stops at
+breakpoints and at crashes, such as a `KERN-EXEC 3`, where the crash happened,
+so you see the line and the variables. Pause (Ctrl+C in gdb) works too.
+
+Limits for now: only `.exe` programs (not `.app`), only the main thread, and a
+program that stops in a crash cannot continue past it. Release builds have no
+debug stub and run as before.
 
 Other commands: `ngage-link deploy`, `install <file.sis>` (opens the
 installer on the phone), `info`, `ls`, `put`, `get`, `rm`, `start`, `kill`,
@@ -86,6 +132,8 @@ a warning.
 | `the phone refused the connection: pair it first` | run `ngage-link setup` (it pairs again) |
 | `drive not ready: is the memory card inserted?` | insert the card or use `--drive C` |
 | `not enough space on E:` | free space on the card |
+| `... has no debug stub: build it as Debug` | debug a Debug build (`ngage-debug` preset) |
+| `ngage-gdb: no ARM gdb found` | install the Arm GNU Toolchain (see Debugging) |
 
 `ngage-link -v ...` prints every protocol frame.
 

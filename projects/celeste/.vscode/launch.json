@@ -1,0 +1,60 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug celeste.exe on N-Gage (Bluetooth)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/ngage-debug/celeste.exe.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "debugServerArgs": "debug ${workspaceFolder}/out/build/ngage-debug/celeste.exe",
+      "serverStarted": "listening on port 2345",
+      "filterStdout": true,
+      "filterStderr": true,
+      "preLaunchTask": "N-Gage: build",
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ],
+      "linux": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+      },
+      "osx": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+      }
+    },
+    {
+      "name": "celeste.exe on N-Gage (Bluetooth)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "args": [
+        "run",
+        "${workspaceFolder}/out/build/ngage-debug/celeste.exe"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      },
+      "osx": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      }
+    }
+  ]
+}

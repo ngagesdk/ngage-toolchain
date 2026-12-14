@@ -328,7 +328,15 @@ def build_ngage_link(cfg, verbose=False):
     srcs = [os.path.join(src, f) for f in
             ("ngage-link.c", "bt_common.c", "bt_windows.c" if os.name == "nt" else "bt_linux.c")]
     deps = srcs + [os.path.join(src, "bt.h")]
+    gdb = os.path.join(ROOT, "bin", "ngage-gdb" + EXE)
+
+    def copy_gdb_wrapper():
+        # the same program as ngage-gdb starts the ARM gdb found on this computer (IDE files name it)
+        shutil.copy2(out, gdb)
+
     if os.path.exists(out) and all(os.path.getmtime(out) >= os.path.getmtime(d) for d in deps):
+        if not os.path.exists(gdb) or os.path.getmtime(gdb) < os.path.getmtime(out):
+            copy_gdb_wrapper()
         return True
     if os.name == "nt":
         # the LLVM clang setup already uses first, then a MinGW gcc
@@ -363,7 +371,8 @@ def build_ngage_link(cfg, verbose=False):
         if ok:
             if verbose and msg:
                 print(msg)
-            print("      built bin/ngage-link%s (%s)" % (EXE, os.path.basename(cc)))
+            copy_gdb_wrapper()
+            print("      built bin/ngage-link%s and bin/ngage-gdb%s (%s)" % (EXE, EXE, os.path.basename(cc)))
             return True
         if os.path.exists(out):
             os.remove(out)
@@ -395,7 +404,7 @@ def build_ngage_link_agent(cfg, verbose=False):
         print("      ngage-link agent: build failed (%s); run with -v for details" % e)
         return False
     os.makedirs(out, exist_ok=True)
-    for f in ("ngagelink.sis", "ngagelinksrv.exe", "ngagelink.mdl"):
+    for f in ("ngagelink.sis", "ngagelinksrv.exe", "ngagelink.mdl", "ngage_debugstub.lib"):
         shutil.copy2(os.path.join(build, f), os.path.join(out, f))
     print("      built lib/ngagelink/ngagelink.sis (phone agent)")
     return True
@@ -482,6 +491,7 @@ def main(argv=None):
               % ", ".join(missing), file=sys.stderr)
         return 1
     if a.ngage_link_only:
+        build_runtime(cfg, a.verbose)        # crt0 and the linker script carry the debug stub hook
         print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
         ok = build_ngage_link(cfg, a.verbose)
         return 0 if build_ngage_link_agent(cfg, a.verbose) and ok else 1

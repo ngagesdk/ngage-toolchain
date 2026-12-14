@@ -10,6 +10,14 @@
  */
 ENTRY(_E32Startup)
 
+/* Two segments, code and data, so that a debugger relocates them separately
+ * (the debug stub reports both addresses; see device/ngagelink/stub). */
+PHDRS
+{
+  code PT_LOAD FLAGS(5);
+  data PT_LOAD FLAGS(6);
+}
+
 SECTIONS
 {
   . = 0x00400000;
@@ -18,7 +26,7 @@ SECTIONS
     *(.text._E32Startup .text._E32Dll)
     *(.text .text.* .stub .glue_7 .glue_7t)
     . = ALIGN(4);
-  }
+  } :code
 
   /* Import Address Table: one slot per imported ordinal, grouped per DLL */
   .ngage_iat : {
@@ -53,9 +61,10 @@ SECTIONS
   . = ALIGN(4);
 
   .data : {
+    PROVIDE_HIDDEN(__ngage_data_start = .);     /* where the debug stub finds the data at run time */
     *(.data .data.* .gnu.linkonce.d.*)
     . = ALIGN(4);
-  }
+  } :data
 
   .bss (NOLOAD) : {
     *(.bss .bss.* .gnu.linkonce.b.* COMMON)

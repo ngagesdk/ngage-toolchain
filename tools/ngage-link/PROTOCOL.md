@@ -1,4 +1,4 @@
-# ngage-link wire protocol (version 1)
+# ngage-link wire protocol (version 1, agent 3)
 
 `ngage-link` (this directory) and the phone agent `ngagelinksrv.exe`
 (`device/ngagelink/`) talk over one Bluetooth RFCOMM connection. The tests
@@ -52,14 +52,47 @@ answered in order; the host may keep several in flight (it sends up to four
 | process | 0x01 START    | str path, str arguments      | u32 process id (.app files go through apparc) |
 | process | 0x02 KILL     | –                            | – (kills the program started last)          |
 | process | 0x03 INSTALL  | str path of a .sis           | – (opens the installer)                     |
+| process | 0x04 START_DEBUG | str path, str arguments   | u32 process id (`.exe` only; the program's debug stub stops it at the start) |
+| debug   | 0x01 INFO     | –                            | u32 code address (copy), u32 code link address, u32 code size, u32 data address, u32 data link address, u32 data size, u32 process id, u32 main thread id |
+| debug   | 0x02 READ     | u32 address, u32 length      | bytes (KErrBadDescriptor if not readable)   |
+| debug   | 0x03 WRITE    | u32 address, bytes           | – (code writes flush the caches)            |
+| debug   | 0x04 REGS     | u32 thread id                | 17 × u32: r0..r15, cpsr                     |
+| debug   | 0x05 SET_REGS | u32 thread id, 17 × u32      | – (sp cannot change)                        |
+| debug   | 0x06 RESUME   | –                            | –                                           |
+| debug   | 0x07 SUSPEND  | –                            | – (the stop arrives as a STOPPED event)     |
 
 Events (seq 0):
 
 | channel | type | payload |
 |---------|------|---------|
 | process | 0x81 EXITED | u32 process id, u8 exit type (0 kill, 1 terminate, 2 panic), i32 reason, str category |
+| debug   | 0x81 STOPPED | u32 thread id, u32 reason (Symbian TExcType, 100 = start, 101 = interrupted), u32 pc |
 
 CRC-32 is the zlib/IEEE one (polynomial 0xEDB88320).
+
+## Debugging
+
+The debug channel (3) is answered by the program, not by the agent. A Debug
+build links a small stub (`lib/ngagelink/ngage_debugstub.lib`) that crt0
+calls before anything else. After `START_DEBUG` the stub:
+
+* copies the program's code into a `RChunk::CreateLocalCode` chunk and applies
+  the E32 relocations again (the loaded code is read-only from user mode, the
+  copy is not), then runs from the copy, so breakpoints can be written into it;
+* installs an exception handler: a breakpoint (`0xE7F001F0`, Thumb `0xDE01`)
+  or a crash stops the thread and sends `STOPPED`; `RESUME` returns from the
+  handler with the registers as they are then;
+* answers channel-3 requests from a helper thread.
+
+The agent passes channel-3 frames through a global chunk `NGLinkDbg`
+(two mailbox slots) and the semaphores `NGLinkDbgToStub` /
+`NGLinkDbgToAgent`; see `device/ngagelink/src/ngagedbg.h`. Programs built
+without the stub run normally and the host reports that after 20 seconds.
+
+`ngage-link debug` turns this into the gdb remote protocol on
+`localhost:2345`. `qOffsets` gives the code copy's offset (Text) and the data
+offset (Data/Bss); `ngage.ld` keeps code and data in separate ELF segments
+for that. gdb single-steps by planting breakpoints itself (`vCont;c` only).
 
 ## Rules the agent enforces
 

@@ -23,11 +23,14 @@
 #include <windows.h>
 #include <direct.h>
 #include <io.h>
+#include <fcntl.h>
+#include <process.h>
 #else
 #include <dirent.h>
 #include <limits.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -42,7 +45,7 @@
 
 #define NL_VERSION "0.1.0"
 #define NL_PROTOCOL 1
-#define NL_AGENT_VERSION 1           /* agent version shipped with this host tool */
+#define NL_AGENT_VERSION 3           /* agent version shipped with this host tool */
 
 /* protocol constants, as in device/ngagelink/src/ngagelink.h */
 #define HDR 10
@@ -64,7 +67,19 @@
 #define P_START 1
 #define P_KILL 2
 #define P_INSTALL 3
+#define P_START_DEBUG 4
 #define P_EXITED 0x81
+#define CH_DEBUG 3                   /* relayed to the debug stub in the program (ngagedbg.h) */
+#define D_INFO 0x01
+#define D_READ 0x02
+#define D_WRITE 0x03
+#define D_REGS 0x04
+#define D_SET_REGS 0x05
+#define D_RESUME 0x06
+#define D_SUSPEND 0x07
+#define D_STOPPED 0x81
+#define D_REASON_START 100
+#define D_REASON_INTERRUPT 101
 
 #define CHUNK 8192
 #define WINDOW 4
@@ -72,7 +87,7 @@
 
 /* ------------------------------------------------------------------ utilities */
 
-static int verbose;
+int nl_verbose;                  /* -v: protocol frames and Bluetooth details */
 
 static void die(const char *fmt, ...)
 {
@@ -94,6 +109,74 @@ static void info(const char *fmt, ...)
     printf("\n");
     fflush(stdout);
 }
+
+#ifdef _WIN32
+/* Started from the Visual Studio debugger (F5), a console program gets a
+ * console window of its own.  Send the output to the debugger instead, where
+ * it shows in the Output window, and close that window.  A console shared with
+ * a shell or a build is left alone. */
+static HANDLE dbg_thread;
+static int dbg_fd = -1;
+
+static DWORD WINAPI dbg_pump(LPVOID arg)
+{
+    char buf[1024];
+    size_t used = 0;
+    int r;
+    (void)arg;
+    while ((r = _read(dbg_fd, buf + used, (unsigned)(sizeof buf - 1 - used))) > 0) {
+        char *nl;
+        used += (size_t)r;
+        buf[used] = 0;
+        while ((nl = strchr(buf, '\n')) != NULL || used == sizeof buf - 1) {
+            size_t n = nl ? (size_t)(nl - buf + 1) : used;
+            char c = buf[n];
+            buf[n] = 0;
+            OutputDebugStringA(buf);
+            buf[n] = c;
+            memmove(buf, buf + n, used - n + 1);
+            used -= n;
+        }
+    }
+    if (used) {
+        buf[used] = 0;
+        OutputDebugStringA(buf);
+    }
+    return 0;
+}
+
+static void dbg_flush(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+    _close(1);
+    _close(2);
+    WaitForSingleObject(dbg_thread, 2000);
+}
+
+static void output_to_debugger(void)
+{
+    DWORD procs[2];
+    int fds[2];
+    if (!IsDebuggerPresent() || GetConsoleProcessList(procs, 2) != 1)
+        return;
+    if (_pipe(fds, 4096, _O_BINARY) != 0)
+        return;
+    fflush(stdout);
+    fflush(stderr);
+    _dup2(fds[1], 1);
+    _dup2(fds[1], 2);
+    _close(fds[1]);
+    dbg_fd = fds[0];
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    dbg_thread = CreateThread(NULL, 0, dbg_pump, NULL, 0, NULL);
+    if (!dbg_thread)
+        return;
+    atexit(dbg_flush);
+    FreeConsole();
+}
+#endif
 
 static double now_s(void)
 {
@@ -526,6 +609,9 @@ typedef struct {
     int exit_type;
     long exit_reason;
     char exit_cat[64];
+    /* last debug stop reported by the stub */
+    int stopped;
+    unsigned long stop_tid, stop_reason, stop_pc;
 } link_t;
 
 static int send_frame(link_t *L, int ch, int type, unsigned seq, const unsigned char *data, size_t len)
@@ -541,7 +627,7 @@ static int send_frame(link_t *L, int ch, int type, unsigned seq, const unsigned 
     h[7] = (unsigned char)((len >> 8) & 0xFF);
     h[8] = (unsigned char)((len >> 16) & 0xFF);
     h[9] = (unsigned char)((len >> 24) & 0xFF);
-    if (verbose)
+    if (nl_verbose)
         fprintf(stderr, "> ch %d type %02x seq %u len %u\n", ch, type, seq, (unsigned)len);
     if (sock_send_all(L->s, h, HDR) || (len && sock_send_all(L->s, data, len)))
         return -1;
@@ -557,6 +643,11 @@ static void handle_event(link_t *L, int ch, int type, buf_t *p)
         L->exit_reason = (long)(int)r_u32(&r);
         r_str(&r, L->exit_cat, sizeof L->exit_cat);
         L->exited = 1;
+    } else if (ch == CH_DEBUG && type == D_STOPPED) {
+        L->stop_tid = r_u32(&r);
+        L->stop_reason = r_u32(&r);
+        L->stop_pc = r_u32(&r);
+        L->stopped = 1;
     }
 }
 
@@ -582,7 +673,7 @@ static int recv_frame(link_t *L, int *ch, int *type, unsigned *seq, buf_t *paylo
     if (len && sock_recv_all(L->s, payload->p, len, 60000))
         return -1;
     payload->len = len;
-    if (verbose)
+    if (nl_verbose)
         fprintf(stderr, "< ch %d type %02x seq %u len %lu\n", *ch, *type, *seq, len);
     if ((*type & REPLY) && *seq == 0)
         handle_event(L, *ch, *type, payload);
@@ -612,8 +703,12 @@ static int wait_reply(link_t *L, unsigned seq, buf_t *rsp, rd_t *rd, int timeout
             die("the connection to the phone was lost");
         if (s == 0)
             continue;                     /* event */
-        if (s != seq)
-            die("protocol error: reply %u while waiting for %u", s, seq);
+        if (s != seq) {
+            /* a late reply to a request nobody waits for (keep-alive, interrupt) */
+            if (nl_verbose)
+                fprintf(stderr, "ngage-link: ignoring reply %u while waiting for %u\n", s, seq);
+            continue;
+        }
         rd->p = rsp->p;
         rd->len = rsp->len;
         rd->pos = 0;
@@ -966,7 +1061,9 @@ static int scan_and_pick(nl_addr *a, char *name, size_t nlen)
         if (n == 0)
             die("no Bluetooth device found.\n"
                 "  On the N-Gage: Menu > Connectivity > Bluetooth (or Menu > Bluetooth): set Bluetooth to On\n"
-                "  and 'My phone's visibility' to 'Shown to all', then run ngage-link setup again.");
+                "  and 'My phone's visibility' to 'Shown to all', then run ngage-link setup again.\n"
+                "  If you know the phone's address (*#2820# on the phone shows it): ngage-link setup --device ADDR\n"
+                "  ngage-link -v setup shows what the search found.");
         info("%s Pick the phone:", ngage ? "Several N-Gages found." : "No device is called N-Gage.");
         for (i = 0; i < n; i++) {
             bt_format_addr(&devs[i].addr, as);
@@ -1006,6 +1103,25 @@ static int cmd_devices(void)
     return 0;
 }
 
+/* Sends the agent SIS over the link of an older agent, opens the installer and
+ * stops the old agent so its files can be replaced. */
+static void update_agent(link_t *L, const options_t *o, const char *sis)
+{
+    char remote[64];
+    buf_t req = { 0 }, rsp = { 0 };
+    rd_t r;
+    snprintf(remote, sizeof remote, "%c:\\ngage-link\\ngagelink.sis", pick_drive(L, o));
+    info("Updating the agent on the phone from version %d to %d...", L->agent, NL_AGENT_VERSION);
+    put_file(L, sis, remote, 1);
+    b_str(&req, remote);
+    request(L, CH_PROCESS, P_INSTALL, &req, &rsp, &r);
+    request(L, CH_CONTROL, C_SHUTDOWN, NULL, &rsp, &r);
+    link_close(L);
+    info("On the phone: confirm the installation (choose the memory card).");
+    free(req.p);
+    free(rsp.p);
+}
+
 static int cmd_setup(options_t *o, int force_push)
 {
     nl_addr a;
@@ -1037,7 +1153,6 @@ static int cmd_setup(options_t *o, int force_push)
     /* 2. pairing: the agent only talks to paired computers */
     paired = bt_is_paired(&a);
     if (paired != 1) {
-        info("Pairing: choose a passcode (for example 1234) and enter it on the PC and on the phone.");
         if (bt_pair(&a, name, err, sizeof err))
             die("%s", err);
         info("Paired.");
@@ -1056,22 +1171,7 @@ static int cmd_setup(options_t *o, int force_push)
                 return 0;
             }
             /* older agent: send the new SIS over the link and let the installer replace it */
-            {
-                char remote[64];
-                buf_t req = { 0 }, rsp = { 0 };
-                rd_t r;
-                char drive = pick_drive(&L, o);
-                snprintf(remote, sizeof remote, "%c:\\ngage-link\\ngagelink.sis", drive);
-                info("Updating the agent from version %d to %d...", L.agent, NL_AGENT_VERSION);
-                put_file(&L, sis, remote, 1);
-                b_str(&req, remote);
-                request(&L, CH_PROCESS, P_INSTALL, &req, &rsp, &r);
-                request(&L, CH_CONTROL, C_SHUTDOWN, NULL, &rsp, &r);
-                link_close(&L);
-                info("On the phone: confirm the installation (choose the memory card).");
-                free(req.p);
-                free(rsp.p);
-            }
+            update_agent(&L, o, sis);
             goto wait_agent;
         }
     }
@@ -1082,7 +1182,7 @@ static int cmd_setup(options_t *o, int force_push)
         die("cannot read %s", sis);
     {
         int nf;
-        nl_socket s = bt_connect(&a, NL_SERVICE_OPP, &nf, err, sizeof err);
+        nl_socket s = bt_connect(&a, NL_SERVICE_OPP, &nf, err, sizeof err);   /* retries by itself */
         if (s == NL_BAD_SOCKET)
             die("%s", err);
         info("Sending the ngage-link agent to the phone. On the phone: accept the message.");
@@ -1098,18 +1198,40 @@ wait_agent:
     /* 5. wait until the agent answers */
     info("Waiting for the agent to start on the phone...");
     t0 = now_s();
-    for (;;) {
-        options_t o2 = *o;
-        o2.device = as;
-        if (link_open(&L, &o2, 1, err, sizeof err) == 0)
-            break;
-        if (now_s() - t0 > 600)
-            die("the agent did not answer within 10 minutes (%s).\n"
-                "  If the installation finished, restart the phone once; the agent then starts by itself.", err);
-        if (now_s() - t0 > 90 && now_s() - t0 < 106)
-            info("  still waiting. If the installation has finished and the phone did not show "
-                 "'ngage-link ready', restart the phone.");
-        sleep_ms(8000);
+    {
+        int hinted = 0, attempt = 0, updated = 0;
+        for (;;) {
+            options_t o2 = *o;
+            o2.device = as;
+            attempt++;
+            if (link_open(&L, &o2, 1, err, sizeof err) == 0) {
+                if (L.agent >= NL_AGENT_VERSION)
+                    break;
+                /* the old agent still runs (the new package is not installed yet) */
+                if (!updated) {
+                    update_agent(&L, o, sis);
+                    updated = 1;
+                } else {
+                    link_close(&L);
+                }
+                snprintf(err, sizeof err, "agent version %d still running", L.agent);
+                sleep_ms(8000);
+                continue;
+            }
+            if (nl_verbose)
+                fprintf(stderr, "  attempt %d after %.0f s: %s\n", attempt, now_s() - t0, err);
+            if (now_s() - t0 > 600)
+                die("the agent did not answer within 10 minutes (%s).\n"
+                    "  If the installation finished, restart the phone once; the agent then starts by itself.\n"
+                    "  E:\\ngage-link\\agent.log on the memory card shows what the agent did.", err);
+            if (!hinted && now_s() - t0 > 90) {
+                info("  still waiting (%s).\n"
+                     "  If the installation has finished and the phone did not show 'ngage-link ready', "
+                     "restart the phone.", err);
+                hinted = 1;
+            }
+            sleep_ms(8000);
+        }
     }
     save_device(&a, name);
     info("Setup complete: agent version %d is running on %s.", L.agent, name);
@@ -1245,6 +1367,101 @@ static void describe_exit(link_t *L, char *out, size_t n, int *code)
         snprintf(out, n, "exited (%s %ld)", t, L->exit_reason);
         *code = L->exit_reason == 0 ? 0 : 1;
     }
+}
+
+/* A relative path that is not found from the current directory is tried next
+ * to ngage-link itself: Visual Studio's launch entries start the copy of
+ * ngage-link.exe in the project folder and pass paths relative to it. */
+static char *near_exe(const char *argv0, const char *path)
+{
+    static char buf[8][1024];
+    static int n;
+    char *b, *slash;
+    if (file_exists(path) || path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':') || n >= 8)
+        return (char *)path;
+    b = buf[n];
+#ifdef _WIN32
+    if (!GetModuleFileNameA(NULL, b, sizeof buf[0]))
+        snprintf(b, sizeof buf[0], "%s", argv0);
+    slash = strrchr(b, '\\');
+    if (!slash || strrchr(b, '/') > slash)
+        slash = strrchr(b, '/');
+#else
+    snprintf(b, sizeof buf[0], "%s", argv0);
+    slash = strrchr(b, '/');
+#endif
+    if (!slash)
+        return (char *)path;
+    snprintf(slash + 1, sizeof buf[0] - (size_t)(slash + 1 - b), "%s", path);
+    n++;
+    return b;
+}
+
+/* --build: bring the build directory of <file> up to date first, with the
+ * CMake that configured it (read from CMakeCache.txt), so an IDE launch entry
+ * that only runs ngage-link still deploys fresh files. */
+static void build_first(const char *file)
+{
+    char dir[1024], cache[1100], line[2048], cmake[1024] = "";
+    char *slash;
+    FILE *f = NULL;
+    int rc, up;
+    snprintf(dir, sizeof dir, "%s", file);
+    for (up = 0; up < 4; up++) {
+        slash = strrchr(dir, '/');
+#ifdef _WIN32
+        {
+            char *bs = strrchr(dir, '\\');
+            if (bs && (!slash || bs > slash))
+                slash = bs;
+        }
+#endif
+        if (slash)
+            *slash = 0;
+        else
+            snprintf(dir, sizeof dir, ".");
+        snprintf(cache, sizeof cache, "%s/CMakeCache.txt", dir);
+        if ((f = fopen(cache, "r")) != NULL)
+            break;
+        if (!slash)
+            break;
+    }
+    if (!f)
+        die("--build: no CMakeCache.txt above %s (configure the project first)", file);
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "CMAKE_COMMAND:", 14)) {
+            char *v = strchr(line, '=');
+            if (v) {
+                snprintf(cmake, sizeof cmake, "%s", v + 1);
+                cmake[strcspn(cmake, "\r\n")] = 0;
+            }
+            break;
+        }
+    }
+    fclose(f);
+    if (!*cmake)
+        snprintf(cmake, sizeof cmake, "cmake");
+    info("Building %s ...", dir);
+#ifdef _WIN32
+    {
+        char qc[1100], qd[1100];
+        snprintf(qc, sizeof qc, "\"%s\"", cmake);
+        snprintf(qd, sizeof qd, "\"%s\"", dir);
+        rc = (int)_spawnl(_P_WAIT, cmake, qc, "--build", qd, NULL);
+    }
+#else
+    {
+        pid_t pid = fork();
+        int ws = 0;
+        if (pid == 0) {
+            execlp(cmake, cmake, "--build", dir, (char *)NULL);
+            _exit(127);
+        }
+        rc = pid < 0 || waitpid(pid, &ws, 0) < 0 ? -1 : WIFEXITED(ws) ? WEXITSTATUS(ws) : -1;
+    }
+#endif
+    if (rc != 0)
+        die("the build failed, nothing was sent to the phone");
 }
 
 static int cmd_run(const options_t *o, int argc, char **argv, const char *args, const char *dirname, int wait,
@@ -1426,6 +1643,826 @@ static int cmd_simple(const options_t *o, int ch, int type, const char *done)
     return 0;
 }
 
+/* ------------------------------------------------------------------ debugging (gdb server) */
+
+/* ngage-link debug <file.exe>: deploys and starts the program with its debug
+ * stub attached (Debug builds link it in), then serves the GDB remote
+ * protocol on localhost so that gdb, VS Code and Visual Studio can debug it.
+ * Breakpoints, memory and registers go to the stub over the debug channel;
+ * stepping is left to gdb, which plants temporary breakpoints. */
+
+typedef struct {
+    link_t *L;
+    nl_socket gdb;
+    int noack;
+    unsigned long code_new, code_link, code_size, data_run, data_link, data_size, pid, tid;
+    int regs_valid;
+    unsigned long regs[17];
+    struct {
+        unsigned long addr;
+        int kind;
+        unsigned char orig[4];
+    } bp[64];
+    int nbp;
+    struct {
+        unsigned long addr;
+        int valid;
+        unsigned char b[256];
+    } cache[32];
+    int next_cache;
+    int exited;
+} gdbs_t;
+
+static const char TARGET_XML[] =
+    "<?xml version=\"1.0\"?>\n<!DOCTYPE target SYSTEM \"gdb-target.dtd\">\n"
+    "<target><architecture>arm</architecture><feature name=\"org.gnu.gdb.arm.core\">"
+    "<reg name=\"r0\" bitsize=\"32\"/><reg name=\"r1\" bitsize=\"32\"/><reg name=\"r2\" bitsize=\"32\"/>"
+    "<reg name=\"r3\" bitsize=\"32\"/><reg name=\"r4\" bitsize=\"32\"/><reg name=\"r5\" bitsize=\"32\"/>"
+    "<reg name=\"r6\" bitsize=\"32\"/><reg name=\"r7\" bitsize=\"32\"/><reg name=\"r8\" bitsize=\"32\"/>"
+    "<reg name=\"r9\" bitsize=\"32\"/><reg name=\"r10\" bitsize=\"32\"/><reg name=\"r11\" bitsize=\"32\"/>"
+    "<reg name=\"r12\" bitsize=\"32\"/><reg name=\"sp\" bitsize=\"32\" type=\"data_ptr\"/>"
+    "<reg name=\"lr\" bitsize=\"32\"/><reg name=\"pc\" bitsize=\"32\" type=\"code_ptr\"/>"
+    "<reg name=\"cpsr\" bitsize=\"32\"/></feature></target>\n";
+
+static int hexval(int c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static void hex_bytes(buf_t *b, const unsigned char *p, size_t n)
+{
+    static const char d[] = "0123456789abcdef";
+    size_t i;
+    for (i = 0; i < n; i++) {
+        b_u8(b, d[p[i] >> 4]);
+        b_u8(b, d[p[i] & 15]);
+    }
+}
+
+static void hex_u32le(buf_t *b, unsigned long v)
+{
+    unsigned char w[4];
+    w[0] = (unsigned char)v;
+    w[1] = (unsigned char)(v >> 8);
+    w[2] = (unsigned char)(v >> 16);
+    w[3] = (unsigned char)(v >> 24);
+    hex_bytes(b, w, 4);
+}
+
+static size_t unhex(const char *s, unsigned char *out, size_t max)
+{
+    size_t n = 0;
+    while (n < max && hexval(s[0]) >= 0 && hexval(s[1]) >= 0) {
+        out[n++] = (unsigned char)(hexval(s[0]) * 16 + hexval(s[1]));
+        s += 2;
+    }
+    return n;
+}
+
+static unsigned long u32le(const unsigned char *p)
+{
+    return p[0] | (p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+static void gdb_send(gdbs_t *G, const char *data, size_t len)
+{
+    buf_t b = { 0 };
+    size_t i;
+    unsigned sum = 0;
+    char tail[4];
+    b_u8(&b, '$');
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)data[i];
+        if (c == '$' || c == '#' || c == '}' || c == '*') {
+            b_u8(&b, '}');
+            c ^= 0x20;
+            sum += '}';
+        }
+        b_u8(&b, c);
+        sum += c;
+    }
+    snprintf(tail, sizeof tail, "#%02x", sum & 0xFF);
+    b_bytes(&b, tail, 3);
+    if (nl_verbose)
+        fprintf(stderr, "gdb < %.*s\n", (int)(len > 200 ? 200 : len), data);
+    sock_send_all(G->gdb, b.p, b.len);
+    free(b.p);
+}
+
+static void gdb_reply(gdbs_t *G, const char *s)
+{
+    gdb_send(G, s, strlen(s));
+}
+
+static void gdb_reply_buf(gdbs_t *G, buf_t *b)
+{
+    gdb_send(G, b->len ? (const char *)b->p : "", b->len);
+}
+
+/* Reads one packet from gdb into pkt (unescaped, zero terminated).  Returns
+ * 1 for a packet, 2 for an interrupt (Ctrl-C), 0 when gdb went away. */
+static int gdb_read(gdbs_t *G, buf_t *pkt)
+{
+    unsigned char c;
+    for (;;) {
+        if (sock_recv_all(G->gdb, &c, 1, -1))
+            return 0;
+        if (c == 0x03)
+            return 2;
+        if (c != '$')
+            continue;                     /* acks and noise */
+        pkt->len = 0;
+        for (;;) {
+            if (sock_recv_all(G->gdb, &c, 1, -1))
+                return 0;
+            if (c == '#')
+                break;
+            if (c == '}') {
+                if (sock_recv_all(G->gdb, &c, 1, -1))
+                    return 0;
+                c ^= 0x20;
+            }
+            b_u8(pkt, c);
+        }
+        {
+            unsigned char cs[2];
+            if (sock_recv_all(G->gdb, cs, 2, -1))
+                return 0;
+        }
+        if (!G->noack)
+            sock_send_all(G->gdb, "+", 1);
+        b_u8(pkt, 0);
+        pkt->len--;
+        if (nl_verbose)
+            fprintf(stderr, "gdb > %.*s\n", (int)(pkt->len > 200 ? 200 : pkt->len), (const char *)pkt->p);
+        return 1;
+    }
+}
+
+static int dbg_request(gdbs_t *G, int type, const buf_t *req, buf_t *rsp, rd_t *r)
+{
+    return request(G->L, CH_DEBUG, type, req, rsp, r);
+}
+
+static void cache_clear(gdbs_t *G)
+{
+    int i;
+    for (i = 0; i < 32; i++)
+        G->cache[i].valid = 0;
+    G->regs_valid = 0;
+}
+
+/* Reads target memory through a cache of 256-byte blocks (gdb reads a lot of
+ * small pieces while unwinding; every request is a Bluetooth round trip). */
+static int mem_read(gdbs_t *G, unsigned long addr, unsigned char *out, size_t len)
+{
+    while (len) {
+        unsigned long blk = addr & ~255UL;
+        size_t off = (size_t)(addr - blk), n = 256 - off;
+        int i, hit = -1;
+        if (n > len)
+            n = len;
+        for (i = 0; i < 32; i++)
+            if (G->cache[i].valid && G->cache[i].addr == blk)
+                hit = i;
+        if (hit < 0) {
+            buf_t req = { 0 }, rsp = { 0 };
+            rd_t r;
+            int st;
+            b_u32(&req, blk);
+            b_u32(&req, 256);
+            st = dbg_request(G, D_READ, &req, &rsp, &r);
+            free(req.p);
+            if (st || r.len - r.pos < 256) {
+                /* the block crosses into unmapped memory: read just what was asked */
+                req.p = NULL;
+                req.len = req.cap = 0;
+                b_u32(&req, addr);
+                b_u32(&req, (unsigned long)n);
+                st = dbg_request(G, D_READ, &req, &rsp, &r);
+                free(req.p);
+                if (st || r.len - r.pos < n) {
+                    free(rsp.p);
+                    return -1;
+                }
+                memcpy(out, r.p + r.pos, n);
+                free(rsp.p);
+                out += n;
+                addr += n;
+                len -= n;
+                continue;
+            }
+            hit = G->next_cache;
+            G->next_cache = (G->next_cache + 1) % 32;
+            G->cache[hit].addr = blk;
+            G->cache[hit].valid = 1;
+            memcpy(G->cache[hit].b, r.p + r.pos, 256);
+            free(rsp.p);
+        }
+        memcpy(out, G->cache[hit].b + off, n);
+        out += n;
+        addr += n;
+        len -= n;
+    }
+    return 0;
+}
+
+static int mem_write(gdbs_t *G, unsigned long addr, const unsigned char *p, size_t len)
+{
+    buf_t req = { 0 }, rsp = { 0 };
+    rd_t r;
+    int st;
+    b_u32(&req, addr);
+    b_bytes(&req, p, len);
+    st = dbg_request(G, D_WRITE, &req, &rsp, &r);
+    free(req.p);
+    free(rsp.p);
+    cache_clear(G);
+    return st;
+}
+
+static int regs_fetch(gdbs_t *G)
+{
+    buf_t req = { 0 }, rsp = { 0 };
+    rd_t r;
+    int st, i;
+    if (G->regs_valid)
+        return 0;
+    b_u32(&req, G->L->stop_tid);
+    st = dbg_request(G, D_REGS, &req, &rsp, &r);
+    free(req.p);
+    if (st == 0) {
+        for (i = 0; i < 17; i++)
+            G->regs[i] = r_u32(&r);
+        G->regs_valid = !r.bad;
+    }
+    free(rsp.p);
+    return G->regs_valid ? 0 : -1;
+}
+
+static int regs_store(gdbs_t *G)
+{
+    buf_t req = { 0 }, rsp = { 0 };
+    rd_t r;
+    int st, i;
+    b_u32(&req, G->L->stop_tid);
+    for (i = 0; i < 17; i++)
+        b_u32(&req, G->regs[i]);
+    st = dbg_request(G, D_SET_REGS, &req, &rsp, &r);
+    free(req.p);
+    free(rsp.p);
+    return st;
+}
+
+static int bp_find(gdbs_t *G, unsigned long addr)
+{
+    int i;
+    for (i = 0; i < G->nbp; i++)
+        if (G->bp[i].addr == addr)
+            return i;
+    return -1;
+}
+
+static void stop_reply(gdbs_t *G)
+{
+    char s[64];
+    int sig;
+    unsigned long reason = G->L->stop_reason;
+    if (reason == D_REASON_START || reason == 3 || reason == 2)
+        sig = 5;                                   /* SIGTRAP */
+    else if (reason == D_REASON_INTERRUPT)
+        sig = 2;                                   /* SIGINT */
+    else if (reason == 6)                          /* undefined instruction */
+        sig = bp_find(G, G->L->stop_pc) >= 0 || bp_find(G, G->L->stop_pc & ~1UL) >= 0 ? 5 : 4;
+    else if (reason == 1 || reason == 13 || reason == 14 || reason == 15 || reason == 16 || reason == 17 ||
+             reason == 19)
+        sig = 8;                                   /* SIGFPE */
+    else
+        sig = 11;                                  /* SIGSEGV: aborts, access violations */
+    snprintf(s, sizeof s, "T%02xthread:1;", sig);
+    gdb_reply(G, s);
+}
+
+/* Lets the program run until it stops or exits; gdb may interrupt it. */
+static void run_until_stop(gdbs_t *G)
+{
+    link_t *L = G->L;
+    buf_t rsp = { 0 }, req = { 0 };
+    rd_t r;
+    int st;
+    cache_clear(G);
+    L->stopped = 0;
+    st = dbg_request(G, D_RESUME, NULL, &rsp, &r);
+    if (st) {
+        info("ngage-link: cannot resume the program: %s", sym_error(st));
+        L->stopped = 1;
+    }
+    while (!L->stopped && !(L->exited && L->exit_id == G->pid)) {
+        int w = sock_wait2(L->s, G->gdb, 30000), ch, type;
+        unsigned seq;
+        if (w < 0)
+            die("connection lost");
+        if (w == 0) {
+            send_request(L, CH_CONTROL, C_PING, NULL);    /* keep-alive; its reply is ignored below */
+            continue;
+        }
+        if (w & 2) {
+            unsigned char c;
+            if (sock_recv_all(G->gdb, &c, 1, 1000))
+                return;                                    /* gdb went away */
+            if (c == 0x03)
+                send_request(L, CH_DEBUG, D_SUSPEND, NULL); /* the stop arrives as an event */
+        }
+        if (w & 1) {
+            if (recv_frame(L, &ch, &type, &seq, &rsp, 60000))
+                die("the connection to the phone was lost");
+        }
+    }
+    free(rsp.p);
+    free(req.p);
+    if (L->exited && L->exit_id == G->pid) {
+        char s[200], what[128];
+        int code;
+        buf_t o = { 0 };
+        describe_exit(L, what, sizeof what, &code);
+        snprintf(s, sizeof s, "The program %s.\n", what);
+        info("%s", s);
+        b_u8(&o, 'O');
+        hex_bytes(&o, (const unsigned char *)s, strlen(s));
+        gdb_reply_buf(G, &o);
+        free(o.p);
+        if (L->exit_type == 2)
+            gdb_reply(G, "X06");
+        else {
+            snprintf(s, sizeof s, "W%02lx", (unsigned long)L->exit_reason & 0xFF);
+            gdb_reply(G, s);
+        }
+        G->exited = 1;
+        return;
+    }
+    stop_reply(G);
+}
+
+static void kill_program(gdbs_t *G)
+{
+    buf_t rsp = { 0 };
+    rd_t r;
+    request(G->L, CH_PROCESS, P_KILL, NULL, &rsp, &r);
+    free(rsp.p);
+}
+
+/* Serves one gdb connection; returns when gdb detaches, kills or goes away. */
+static void gdb_session(gdbs_t *G)
+{
+    buf_t pkt = { 0 }, out = { 0 };
+    for (;;) {
+        int k = gdb_read(G, &pkt);
+        char *p;
+        if (k == 0)
+            break;
+        if (k == 2) {
+            if (G->L->stopped)
+                stop_reply(G);
+            continue;
+        }
+        p = (char *)pkt.p;
+        out.len = 0;
+        if (!strncmp(p, "qSupported", 10)) {
+            gdb_reply(G, "PacketSize=4000;qXfer:features:read+;QStartNoAckMode+;vContSupported+");
+        } else if (!strcmp(p, "QStartNoAckMode")) {
+            gdb_reply(G, "OK");
+            G->noack = 1;
+        } else if (!strncmp(p, "qXfer:features:read:target.xml:", 31)) {
+            unsigned long off = 0, len = 0;
+            size_t total = strlen(TARGET_XML);
+            sscanf(p + 31, "%lx,%lx", &off, &len);
+            if (off >= total) {
+                gdb_reply(G, "l");
+            } else {
+                size_t n = total - off < len ? total - off : len;
+                b_u8(&out, n < total - off ? 'm' : 'l');
+                b_bytes(&out, TARGET_XML + off, n);
+                gdb_reply_buf(G, &out);
+            }
+        } else if (!strcmp(p, "qAttached")) {
+            gdb_reply(G, "1");
+        } else if (!strcmp(p, "qOffsets")) {
+            char s[96];
+            snprintf(s, sizeof s, "Text=%lx;Data=%lx;Bss=%lx", (G->code_new - G->code_link) & 0xFFFFFFFFUL,
+                     (G->data_run - G->data_link) & 0xFFFFFFFFUL, (G->data_run - G->data_link) & 0xFFFFFFFFUL);
+            gdb_reply(G, s);
+        } else if (!strcmp(p, "?")) {
+            stop_reply(G);
+        } else if (!strcmp(p, "qfThreadInfo")) {
+            gdb_reply(G, "m1");
+        } else if (!strcmp(p, "qsThreadInfo")) {
+            gdb_reply(G, "l");
+        } else if (!strcmp(p, "qC")) {
+            gdb_reply(G, "QC1");
+        } else if (p[0] == 'H' || p[0] == 'T' || !strcmp(p, "qSymbol::")) {
+            gdb_reply(G, "OK");
+        } else if (!strcmp(p, "g")) {
+            int i;
+            if (regs_fetch(G)) {
+                gdb_reply(G, "E01");
+                continue;
+            }
+            for (i = 0; i < 17; i++)
+                hex_u32le(&out, G->regs[i]);
+            gdb_reply_buf(G, &out);
+        } else if (p[0] == 'G') {
+            unsigned char raw[68];
+            int i;
+            if (unhex(p + 1, raw, 68) < 68 || regs_fetch(G)) {
+                gdb_reply(G, "E01");
+                continue;
+            }
+            for (i = 0; i < 17; i++)
+                G->regs[i] = u32le(raw + 4 * i);
+            gdb_reply(G, regs_store(G) ? "E01" : "OK");
+        } else if (p[0] == 'p') {
+            unsigned long n = strtoul(p + 1, NULL, 16);
+            if (n > 16 || regs_fetch(G)) {
+                gdb_reply(G, n > 16 ? "xxxxxxxx" : "E01");
+                continue;
+            }
+            hex_u32le(&out, G->regs[n]);
+            gdb_reply_buf(G, &out);
+        } else if (p[0] == 'P') {
+            unsigned long n = strtoul(p + 1, NULL, 16);
+            unsigned char raw[4];
+            char *eq = strchr(p, '=');
+            if (n > 16 || !eq || unhex(eq + 1, raw, 4) < 4 || regs_fetch(G)) {
+                gdb_reply(G, "E01");
+                continue;
+            }
+            G->regs[n] = u32le(raw);
+            gdb_reply(G, regs_store(G) ? "E01" : "OK");
+        } else if (p[0] == 'm') {
+            unsigned long addr = 0, len = 0;
+            unsigned char *tmp;
+            sscanf(p + 1, "%lx,%lx", &addr, &len);
+            if (len > 0x1000)
+                len = 0x1000;
+            tmp = (unsigned char *)malloc(len ? len : 1);
+            if (mem_read(G, addr, tmp, len))
+                gdb_reply(G, "E14");
+            else {
+                hex_bytes(&out, tmp, len);
+                gdb_reply_buf(G, &out);
+            }
+            free(tmp);
+        } else if (p[0] == 'M' || p[0] == 'X') {
+            unsigned long addr = 0, len = 0;
+            char *colon = strchr(p, ':');
+            unsigned char *tmp;
+            sscanf(p + 1, "%lx,%lx", &addr, &len);
+            if (!colon || len > 0x4000) {
+                gdb_reply(G, "E01");
+                continue;
+            }
+            tmp = (unsigned char *)malloc(len ? len : 1);
+            if (p[0] == 'M')
+                unhex(colon + 1, tmp, len);
+            else
+                memcpy(tmp, colon + 1, len);     /* already unescaped by gdb_read */
+            gdb_reply(G, len == 0 || mem_write(G, addr, tmp, len) == 0 ? "OK" : "E14");
+            free(tmp);
+        } else if (p[0] == 'Z' && p[1] == '0') {
+            unsigned long addr = 0, kind = 4;
+            static const unsigned char arm_bp[4] = { 0xF0, 0x01, 0xF0, 0xE7 };   /* 0xE7F001F0 */
+            static const unsigned char thumb_bp[2] = { 0x01, 0xDE };            /* 0xDE01 */
+            sscanf(p + 3, "%lx,%lx", &addr, &kind);
+            if (bp_find(G, addr) >= 0) {
+                gdb_reply(G, "OK");
+                continue;
+            }
+            if (G->nbp >= 64 || (kind != 2 && kind != 4) || addr < G->code_new ||
+                addr + kind > G->code_new + G->code_size) {
+                gdb_reply(G, "E01");               /* outside the program's own code */
+                continue;
+            }
+            if (mem_read(G, addr, G->bp[G->nbp].orig, kind) ||
+                mem_write(G, addr, kind == 2 ? thumb_bp : arm_bp, kind)) {
+                gdb_reply(G, "E01");
+                continue;
+            }
+            G->bp[G->nbp].addr = addr;
+            G->bp[G->nbp].kind = (int)kind;
+            G->nbp++;
+            gdb_reply(G, "OK");
+        } else if (p[0] == 'z' && p[1] == '0') {
+            unsigned long addr = 0, kind = 4;
+            int i;
+            sscanf(p + 3, "%lx,%lx", &addr, &kind);
+            i = bp_find(G, addr);
+            if (i >= 0) {
+                mem_write(G, addr, G->bp[i].orig, (size_t)G->bp[i].kind);
+                G->bp[i] = G->bp[--G->nbp];
+            }
+            gdb_reply(G, "OK");
+        } else if (!strcmp(p, "vCont?")) {
+            gdb_reply(G, "vCont;c;C");             /* no s: gdb steps with temporary breakpoints */
+        } else if (!strncmp(p, "vCont;c", 7) || !strncmp(p, "vCont;C", 7) || p[0] == 'c' || p[0] == 'C') {
+            run_until_stop(G);
+            if (G->exited)
+                break;
+        } else if (!strcmp(p, "vKill;1") || !strncmp(p, "vKill", 5) || !strcmp(p, "k")) {
+            kill_program(G);
+            G->exited = 1;
+            if (p[0] == 'v')
+                gdb_reply(G, "OK");
+            break;
+        } else if (p[0] == 'D') {
+            int i;
+            for (i = 0; i < G->nbp; i++)
+                mem_write(G, G->bp[i].addr, G->bp[i].orig, (size_t)G->bp[i].kind);
+            G->nbp = 0;
+            {
+                buf_t rsp = { 0 };
+                rd_t r;
+                dbg_request(G, D_RESUME, NULL, &rsp, &r);
+                free(rsp.p);
+            }
+            gdb_reply(G, "OK");
+            break;
+        } else if (!strncmp(p, "qRcmd,", 6)) {
+            unsigned char cmd[256];
+            size_t n = unhex(p + 6, cmd, sizeof cmd - 1);
+            cmd[n] = 0;
+            if (!strcmp((char *)cmd, "info")) {
+                char s[256];
+                snprintf(s, sizeof s, "code %08lx (linked at %08lx, %lu bytes), data %08lx (linked at %08lx)\n",
+                         G->code_new, G->code_link, G->code_size, G->data_run, G->data_link);
+                hex_bytes(&out, (const unsigned char *)s, strlen(s));
+                gdb_reply_buf(G, &out);
+            } else {
+                gdb_reply(G, "");
+            }
+        } else {
+            gdb_reply(G, "");                    /* not supported */
+        }
+    }
+    free(pkt.p);
+    free(out.p);
+}
+
+static int cmd_debug(const options_t *o, int argc, char **argv, const char *args, const char *dirname, int force,
+                     int port)
+{
+    link_t L;
+    gdbs_t G;
+    char main_remote[512], err[256];
+    buf_t req = { 0 }, rsp = { 0 };
+    rd_t r;
+    int st;
+    double t0;
+    nl_socket lsock;
+    if (argc < 1)
+        die("which program? usage: ngage-link debug <file.exe>");
+    if (ieq(ext_of(argv[0]), ".app"))
+        die("debugging .app programs is not supported yet; debug an .exe (projects with E32Main)");
+    /* listen first: the IDE connects as soon as it sees the ready line */
+    lsock = tcp_listen_local(port, err, sizeof err);
+    if (lsock == NL_BAD_SOCKET)
+        die("%s (is another debug session still running?)", err);
+    link_open(&L, o, 0, NULL, 0);
+    if (L.agent < 3)
+        die("the agent on the phone is too old to debug: run 'ngage-link setup' to update it");
+    request(&L, CH_PROCESS, P_KILL, NULL, &rsp, &r);
+    deploy(&L, o, argc, argv, dirname, main_remote, sizeof main_remote, force);
+    b_str(&req, main_remote);
+    b_str(&req, args ? args : "");
+    L.exited = 0;
+    L.stopped = 0;
+    st = request(&L, CH_PROCESS, P_START_DEBUG, &req, &rsp, &r);
+    if (st)
+        die("cannot start %s: %s", main_remote, sym_error(st));
+    memset(&G, 0, sizeof G);
+    G.L = &L;
+    G.pid = r_u32(&r);
+    info("Started %s, waiting for its debug stub ...", main_remote);
+    t0 = now_s();
+    while (!L.stopped) {
+        int ch, type;
+        unsigned seq;
+        if (L.exited && L.exit_id == G.pid) {
+            char what[128];
+            int code;
+            describe_exit(&L, what, sizeof what, &code);
+            die("%s %s before the debugger could attach. Is it a Debug build "
+                "(cmake --preset ngage-debug)?", base_name(main_remote), what);
+        }
+        if (now_s() - t0 > 20) {
+            request(&L, CH_PROCESS, P_KILL, NULL, &rsp, &r);
+            die("%s has no debug stub: build it as Debug (cmake --preset ngage-debug) and try again",
+                base_name(main_remote));
+        }
+        if (recv_frame(&L, &ch, &type, &seq, &rsp, 2000) == -1)
+            die("the connection to the phone was lost");
+    }
+    G.tid = L.stop_tid;
+    st = request(&L, CH_DEBUG, D_INFO, NULL, &rsp, &r);
+    if (st)
+        die("the debug stub does not answer: %s", sym_error(st));
+    G.code_new = r_u32(&r);
+    G.code_link = r_u32(&r);
+    G.code_size = r_u32(&r);
+    G.data_run = r_u32(&r);
+    G.data_link = r_u32(&r);
+    G.data_size = r_u32(&r);
+    info("Stopped at the start (code at %08lx). ngage-link: listening on port %d", G.code_new, port);
+    fflush(stdout);
+    G.gdb = tcp_accept(lsock, 120000);
+    if (G.gdb == NL_BAD_SOCKET) {
+        kill_program(&G);
+        die("no debugger connected within 2 minutes; the program was stopped");
+    }
+    info("Debugger connected.");
+    gdb_session(&G);
+    sock_close(G.gdb);
+    sock_close(lsock);
+    if (!G.exited)
+        info("The debugger has detached; the program keeps running.");
+    link_close(&L);
+    free(req.p);
+    free(rsp.p);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ ngage-gdb */
+
+/* The same program installed as ngage-gdb: starts the ARM gdb that is
+ * available here, with the arguments it was given, so IDE files can name one
+ * fixed debugger path.  Looks in the SDK (libexec/gdb), on PATH and in the
+ * usual install folders of the Arm GNU Toolchain. */
+static int try_gdb(char *out, size_t n, const char *path)
+{
+    if (!file_exists(path))
+        return 0;
+    snprintf(out, n, "%s", path);
+    return 1;
+}
+
+static int on_path(char *out, size_t n, const char *name)
+{
+    const char *path = getenv("PATH");
+    char dir[1024], cand[1200];
+    size_t i = 0;
+#ifdef _WIN32
+    const char sep = ';';
+    const char *ext = ".exe";
+#else
+    const char sep = ':';
+    const char *ext = "";
+#endif
+    while (path && *path) {
+        i = strcspn(path, (char[]){ sep, 0 });
+        snprintf(dir, sizeof dir, "%.*s", (int)i, path);
+        snprintf(cand, sizeof cand, "%s/%s%s", dir[0] ? dir : ".", name, ext);
+        if (try_gdb(out, n, cand))
+            return 1;
+        path += i;
+        if (*path)
+            path++;
+    }
+    return 0;
+}
+
+static int find_gdb(char *out, size_t n)
+{
+    char root[900], cand[1200];
+    sdk_root(root, sizeof root);
+#ifdef _WIN32
+    snprintf(cand, sizeof cand, "%s\\libexec\\gdb\\bin\\arm-none-eabi-gdb.exe", root);
+    if (try_gdb(out, n, cand))
+        return 1;
+    if (on_path(out, n, "arm-none-eabi-gdb") || on_path(out, n, "gdb-multiarch"))
+        return 1;
+    {
+        /* newest first among C:\Program Files*\Arm GNU Toolchain arm-none-eabi\<version>\bin */
+        static const char *bases[] = { "ProgramFiles", "ProgramFiles(x86)" };
+        static const char *subs[] = { "Arm GNU Toolchain arm-none-eabi", "GNU Arm Embedded Toolchain" };
+        int b, s;
+        for (b = 0; b < 2; b++)
+            for (s = 0; s < 2; s++) {
+                const char *pf = getenv(bases[b]);
+                char pat[1100], best[1200] = "";
+                WIN32_FIND_DATAA fd;
+                HANDLE h;
+                if (!pf)
+                    continue;
+                snprintf(pat, sizeof pat, "%s\\%s\\*", pf, subs[s]);
+                h = FindFirstFileA(pat, &fd);
+                if (h == INVALID_HANDLE_VALUE)
+                    continue;
+                do {
+                    if (fd.cFileName[0] == '.' || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                        continue;
+                    snprintf(cand, sizeof cand, "%s\\%s\\%s\\bin\\arm-none-eabi-gdb.exe", pf, subs[s], fd.cFileName);
+                    if (file_exists(cand) && strcmp(cand, best) > 0)
+                        snprintf(best, sizeof best, "%s", cand);
+                } while (FindNextFileA(h, &fd));
+                FindClose(h);
+                if (best[0])
+                    return try_gdb(out, n, best);
+            }
+    }
+    return try_gdb(out, n, "C:\\devkitPro\\devkitARM\\bin\\arm-none-eabi-gdb.exe");
+#else
+    snprintf(cand, sizeof cand, "%s/libexec/gdb/bin/arm-none-eabi-gdb", root);
+    if (try_gdb(out, n, cand))
+        return 1;
+    return on_path(out, n, "arm-none-eabi-gdb") || on_path(out, n, "gdb-multiarch");
+#endif
+}
+
+#ifdef _WIN32
+/* one argument for CreateProcess' command line, quoted the way the C runtime splits it again */
+static void quote_arg(buf_t *b, const char *a)
+{
+    size_t bs = 0;
+    if (*a && !strpbrk(a, " \t\"")) {
+        b_bytes(b, a, strlen(a));
+        return;
+    }
+    b_u8(b, '"');
+    for (; *a; a++) {
+        if (*a == '\\') {
+            bs++;
+            continue;
+        }
+        while (bs) {
+            b_bytes(b, *a == '"' ? "\\\\" : "\\", *a == '"' ? 2 : 1);
+            bs--;
+        }
+        if (*a == '"')
+            b_bytes(b, "\\\"", 2);
+        else
+            b_u8(b, (unsigned)*a);
+    }
+    while (bs--)
+        b_bytes(b, "\\\\", 2);
+    b_u8(b, '"');
+}
+#endif
+
+static int gdb_main(int argc, char **argv)
+{
+    char gdb[1200];
+    if (!find_gdb(gdb, sizeof gdb)) {
+        fprintf(stderr,
+                "ngage-gdb: no ARM gdb found.\n"
+#ifdef _WIN32
+                "Install the Arm GNU Toolchain (arm-none-eabi) from "
+                "https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads,\n"
+                "or put arm-none-eabi-gdb.exe on PATH.\n"
+#else
+                "Install gdb-multiarch (Debian/Ubuntu: sudo apt install gdb-multiarch) or arm-none-eabi-gdb.\n"
+#endif
+        );
+        return 1;
+    }
+#ifdef _WIN32
+    {
+        buf_t cmd = { 0 };
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        DWORD code = 1;
+        int i;
+        quote_arg(&cmd, gdb);
+        for (i = 1; i < argc; i++) {
+            b_u8(&cmd, ' ');
+            quote_arg(&cmd, argv[i]);
+        }
+        b_u8(&cmd, 0);
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        if (!CreateProcessA(gdb, (char *)cmd.p, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+            fprintf(stderr, "ngage-gdb: cannot start %s (Windows error %lu)\n", gdb, GetLastError());
+            return 1;
+        }
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+        return (int)code;
+    }
+#else
+    (void)argc;
+    argv[0] = gdb;
+    execv(gdb, argv);
+    fprintf(stderr, "ngage-gdb: cannot start %s (%s)\n", gdb, strerror(errno));
+    return 1;
+#endif
+}
+
 static void usage(void)
 {
     printf("ngage-link %s: deploy to and run programs on a Nokia N-Gage over Bluetooth\n"
@@ -1439,6 +2476,9 @@ static void usage(void)
            "                                 the program and report how it exits (panics too)\n"
            "  ngage-link deploy <file> [more files]   the same without starting\n"
            "  ngage-link install <file.sis>  copy a SIS package and open the installer\n"
+           "  ngage-link debug <file.exe>    run a Debug build stopped at its start and serve gdb\n"
+           "                                 on localhost:2345 (IDEs start this themselves);\n"
+           "                                 ngage-gdb, next to ngage-link, starts the ARM gdb\n"
            "\n"
            "Troubleshooting:\n"
            "  ngage-link info                agent version, drives and free space\n"
@@ -1455,6 +2495,8 @@ static void usage(void)
            "  --args TEXT      command line for the program (run, start)\n"
            "  --no-wait        run: do not wait for the program to exit\n"
            "  --force          copy files even if unchanged\n"
+           "  --build          run, deploy, debug: build the file's CMake build directory first\n"
+           "  --port N         debug: gdb port (default 2345)\n"
            "  --device ADDR    use this phone (default: the one from setup; env NGAGE_DEVICE)\n"
            "  --transport tcp:HOST:PORT   talk to an agent over TCP (tests)\n"
            "  -v               show every protocol frame\n",
@@ -1466,14 +2508,21 @@ int main(int argc, char **argv)
     options_t o;
     const char *args = NULL, *dirname = NULL;
     char *pos[64];
-    int npos = 0, i, wait = 1, force = 0;
+    int npos = 0, i, wait = 1, force = 0, build = 0, port = 2345;
     const char *cmd;
     memset(&o, 0, sizeof o);
+    {
+        const char *me = base_name(argv[0]);
+        if (!strncmp(me, "ngage-gdb", 9))
+            return gdb_main(argc, argv);
+    }
 #ifndef _WIN32
     /* line-buffered output when piped (IDE consoles).  Not on Windows: the MSVC
      * runtime rejects _IOLBF with size 0 as an invalid parameter and terminates
      * the program (0xC0000409); info() flushes after every line anyway. */
     setvbuf(stdout, NULL, _IOLBF, 0);
+#else
+    output_to_debugger();
 #endif
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -1492,8 +2541,12 @@ int main(int argc, char **argv)
             wait = 0;
         } else if (!strcmp(a, "--force")) {
             force = 1;
+        } else if (!strcmp(a, "--build")) {
+            build = 1;
+        } else if (!strcmp(a, "--port") && i + 1 < argc) {
+            port = atoi(argv[++i]);
         } else if (!strcmp(a, "-v") || !strcmp(a, "--verbose")) {
-            verbose = 1;
+            nl_verbose = 1;
         } else if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
             usage();
             return 0;
@@ -1529,8 +2582,16 @@ int main(int argc, char **argv)
         return cmd_devices();
     if (!strcmp(cmd, "info"))
         return cmd_info(&o);
+    if (!strcmp(cmd, "run") || !strcmp(cmd, "deploy") || !strcmp(cmd, "debug")) {
+        for (i = 1; i < npos; i++)
+            pos[i] = near_exe(argv[0], pos[i]);
+        if (build && npos > 1)
+            build_first(pos[1]);
+    }
     if (!strcmp(cmd, "run"))
         return cmd_run(&o, npos - 1, pos + 1, args, dirname, wait, 1, force);
+    if (!strcmp(cmd, "debug"))
+        return cmd_debug(&o, npos - 1, pos + 1, args, dirname, force, port);
     if (!strcmp(cmd, "deploy"))
         return cmd_run(&o, npos - 1, pos + 1, args, dirname, 0, 0, force);
     if (!strcmp(cmd, "install"))

@@ -273,7 +273,8 @@ static int sdp_channel(const nl_addr *a, enum nl_service svc, char *err, size_t 
     if (connect(s, (struct sockaddr *)&sa, sizeof sa) < 0) {
         int e = errno;
         if (e == EHOSTDOWN || e == ETIMEDOUT || e == EHOSTUNREACH || e == ECONNREFUSED)
-            snprintf(err, errlen, "N-Gage not reachable: is Bluetooth on and the phone within 10 m?");
+            snprintf(err, errlen, "N-Gage not reachable: is Bluetooth on and the phone within 10 m? [%s]",
+                     strerror(e));
         else
             snprintf(err, errlen, "cannot reach the phone: %s", strerror(e));
         close(s);
@@ -355,7 +356,24 @@ static int sdp_channel(const nl_addr *a, enum nl_service svc, char *err, size_t 
     return result;
 }
 
+static nl_socket connect_once(const nl_addr *a, enum nl_service svc, int *not_found, char *err, size_t errlen);
+
+/* the first connection after a pause can fail while the phone's radio wakes up: try again */
 nl_socket bt_connect(const nl_addr *a, enum nl_service svc, int *not_found, char *err, size_t errlen)
+{
+    int attempt;
+    for (attempt = 1;; attempt++) {
+        nl_socket s = connect_once(a, svc, not_found, err, errlen);
+        if (s != NL_BAD_SOCKET || *not_found || attempt == 4 || !strstr(err, "not reachable"))
+            return s;
+        if (nl_verbose)
+            fprintf(stderr, "bt: attempt %d failed (%s), trying again\n", attempt, err);
+        sleep(1);
+        usleep(500000);
+    }
+}
+
+static nl_socket connect_once(const nl_addr *a, enum nl_service svc, int *not_found, char *err, size_t errlen)
 {
     struct sockaddr_rc sa;
     int s, ch;
@@ -432,6 +450,8 @@ int bt_pair(const nl_addr *a, const char *name, char *err, size_t errlen)
         return -1;
     }
     /* interactive: bluetoothctl's agent asks for the passcode in this terminal */
+    printf("Pairing: when asked, type the same passcode (for example 1234) here and on the phone.\n");
+    fflush(stdout);
     snprintf(cmd, sizeof cmd, "bluetoothctl pair %s", as);
     if (system(cmd) != 0 || bt_is_paired(a) != 1) {
         snprintf(err, errlen, "pairing did not complete: pair the N-Gage in your system's Bluetooth settings, "

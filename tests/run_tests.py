@@ -493,15 +493,32 @@ def example_projects():
         # every example opens in Visual Studio / VS Code through its CMakePresets.json
         assert os.path.isfile(os.path.join(src, "CMakePresets.json")), p
         # ... and has a Visual Studio launch entry that runs it on the phone through ngage-link
-        launch = json.load(open(os.path.join(src, "launch.vs.json")))["configurations"][0]
-        assert launch["program"].endswith("ngage-link.exe") and launch["args"][0] == "run", p
+        vs = json.load(open(os.path.join(src, "launch.vs.json")))["configurations"]
+        launch = [c for c in vs if c["type"] == "default"][0]
+        assert launch["project"] == "ngage-link.exe" and launch["args"][:2] == ["run", "--build"], p
+        target = launch["args"][2].split("\\")[-1]
+        # ... and the same for VS Code: a launch configuration and run/deploy tasks
+        vsc = json.load(open(os.path.join(src, ".vscode", "launch.json")))["configurations"]
+        code = [c for c in vsc if "args" in c][0]
+        assert code["args"][1].endswith("/" + target), (p, code)
+        tasks = [t["label"] for t in json.load(open(os.path.join(src, ".vscode", "tasks.json")))["tasks"]]
+        assert code["preLaunchTask"] in tasks, (p, tasks)
+        # programs (.exe) are debugged with F5 too: gdb on the ELF, ngage-link debug as the gdb server
+        if target.endswith(".exe"):
+            dbgs = [c for c in vs + vsc if c["type"] == "cppdbg" and "debugServerArgs" in c]
+            assert len(dbgs) == 2, p
+            for dbg in dbgs:
+                assert dbg["program"].replace("\\", "/").endswith("/" + target + ".elf"), (p, dbg)
+                assert dbg["debugServerArgs"].replace("\\", "/").endswith("/" + target), (p, dbg)
+                assert dbg["miDebuggerServerAddress"] == "localhost:2345", (p, dbg)
+                assert "ngage-gdb" in dbg["miDebuggerPath"], (p, dbg)
         with tempfile.TemporaryDirectory() as td:
             env = dict(os.environ, NGAGESDK=ROOT.replace(os.sep, "/"))
             run(["cmake", "-S", src, "--preset", "ngage-release", "-B", td, "-DBUILD_CI_WORKFLOW=ON"], env=env)
             run(["cmake", "--build", td], env=env)
             outs = [f for f in os.listdir(td) if f.endswith((".exe", ".app"))]
             assert outs, p
-            assert launch["projectTarget"] in outs, (p, launch["projectTarget"], outs)
+            assert target in outs, (p, target, outs)
             for f in outs:
                 assert e32image.verify(open(os.path.join(td, f), "rb").read()) == [], (p, f)
         built.append(p)
@@ -567,6 +584,81 @@ def ngage_link_fake_agent():
         assert "E:\\ngage-link\\game.sis" in open(os.path.join(phone, "installed.txt")).read()
         out = run([exe, "ls", "E:/system/apps/hello"], env=env)
         assert "hello.app" in out and "100000" in out, out
+
+
+def _rsp(sock, cmd, buf=bytearray()):
+    """Send one gdb remote packet and return the reply (acks are skipped)."""
+    sock.sendall(b"$%s#%02x" % (cmd, sum(cmd) & 0xFF))
+    while True:
+        while b"#" not in buf or len(buf) < buf.index(b"#") + 3:
+            d = sock.recv(4096)
+            assert d, "ngage-link closed the gdb connection"
+            buf += d
+        start = buf.find(b"$")
+        if start < 0 or start > buf.index(b"#"):
+            del buf[:buf.index(b"#") + 3]
+            continue
+        end = buf.index(b"#", start)
+        pkt = bytes(buf[start + 1:end])
+        del buf[:end + 3]
+        if not pkt.startswith(b"O") or pkt == b"OK":
+            return pkt
+
+
+@test
+def ngage_link_debug():
+    """ngage-link debug serves gdb: offsets, a breakpoint, stop at it, registers, memory, kill (fake agent)."""
+    exe = os.path.join(BIN, "ngage-link" + EXE)
+    if not os.path.exists(exe):
+        return "skipped (bin/ngage-link not built)"
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    import fake_ngage_agent
+    import socket
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "t.c")
+        open(src, "w").write("int counter = 5;\n"
+                             "int __attribute__((noinline)) work(int x) { return x * 3 + counter; }\n"
+                             "int main(void) { return work(counter); }\n")
+        prog = os.path.join(td, "t.exe")
+        run([tool("ngage-cc"), "-g", "-O0", src, "-o", prog])
+        syms = dict((l.split()[2], int(l.split()[0], 16)) for l in
+                    run([Config().tool("llvm-nm"), prog + ".elf"]).splitlines() if len(l.split()) == 3)
+        port, _agent = fake_ngage_agent.start(os.path.join(td, "phone"))
+        with socket.socket() as probe:     # a free port for the gdb server
+            probe.bind(("127.0.0.1", 0))
+            gport = probe.getsockname()[1]
+        env = dict(os.environ, NGAGE_LINK_TRANSPORT="tcp:127.0.0.1:%d" % port)
+        srv = subprocess.Popen([exe, "debug", prog, "--port", str(gport)], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            out = b""
+            while b"listening on port" not in out:
+                line = srv.stdout.readline()
+                assert line, out
+                out += line
+            sock = socket.create_connection(("127.0.0.1", gport), timeout=20)
+            assert b"qXfer:features:read+" in _rsp(sock, b"qSupported:multiprocess+")
+            assert _rsp(sock, b"?").startswith(b"T05")
+            off = dict(kv.split(b"=") for kv in _rsp(sock, b"qOffsets").split(b";"))
+            text = int(off[b"Text"], 16)
+            work = (syms["work"] + text) & 0xFFFFFFFF
+            assert _rsp(sock, b"Z0,%x,4" % work) == b"OK"
+            assert b"vCont;c" in _rsp(sock, b"vCont?")
+            stop = _rsp(sock, b"vCont;c")
+            assert stop.startswith(b"T05"), stop
+            regs = _rsp(sock, b"g")
+            pc = struct.unpack("<I", bytes.fromhex(regs[15 * 8:16 * 8].decode()))[0]
+            assert pc == work, (hex(pc), hex(work))
+            # the global is read through its relocated address
+            cnt = (syms["counter"] + int(off[b"Data"], 16)) & 0xFFFFFFFF
+            assert _rsp(sock, b"m%x,4" % cnt) == b"05000000"
+            assert _rsp(sock, b"z0,%x,4" % work) == b"OK"
+            sock.sendall(b"$vKill;1#%02x" % (sum(b"vKill;1") & 0xFF))
+            sock.close()
+            assert srv.wait(timeout=20) == 0, srv.stdout.read()
+        finally:
+            if srv.poll() is None:
+                srv.kill()
 
 
 def main():

@@ -22,7 +22,7 @@ const TUint32 KNlL2capUuid = 0x0100;
 const TUint32 KNlRfcommUuid = 0x0003;
 
 const TUint KNlProtocolVersion = 1;
-const TUint KNlAgentVersion = 1;
+const TUint KNlAgentVersion = 3;
 
 // frame: 'N' 'L' channel type seq(16) length(32), little endian
 const TInt KNlHeaderSize = 10;
@@ -51,6 +51,7 @@ const TUint KNlGet = 0x08;
 const TUint KNlStart = 0x01;
 const TUint KNlKill = 0x02;
 const TUint KNlInstall = 0x03;
+const TUint KNlStartDebug = 0x04;          // like KNlStart, the program's debug stub attaches
 const TUint KNlExited = 0x81;              // event
 
 #endif

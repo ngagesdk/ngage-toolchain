@@ -5,3 +5,6 @@ build/
 CMakeUserPresets.json
 *.exe.elf
 *.app.elf
+# copies of bin/ngage-link.exe and bin/ngage-gdb.exe for the Visual Studio launch entries
+ngage-link.exe
+ngage-gdb.exe
