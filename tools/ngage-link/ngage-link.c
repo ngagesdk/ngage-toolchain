@@ -1469,7 +1469,12 @@ int main(int argc, char **argv)
     int npos = 0, i, wait = 1, force = 0;
     const char *cmd;
     memset(&o, 0, sizeof o);
+#ifndef _WIN32
+    /* line-buffered output when piped (IDE consoles).  Not on Windows: the MSVC
+     * runtime rejects _IOLBF with size 0 as an invalid parameter and terminates
+     * the program (0xC0000409); info() flushes after every line anyway. */
     setvbuf(stdout, NULL, _IOLBF, 0);
+#endif
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--drive") && i + 1 < argc) {

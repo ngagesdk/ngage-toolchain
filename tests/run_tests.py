@@ -3,6 +3,7 @@
 
     python3 tests/run_tests.py [-k pattern]
 """
+import json
 import os
 import re
 import shutil
@@ -489,11 +490,18 @@ def example_projects():
         if "SDL3" in text and not cfg.extras:
             skipped.append(p)
             continue
+        # every example opens in Visual Studio / VS Code through its CMakePresets.json
+        assert os.path.isfile(os.path.join(src, "CMakePresets.json")), p
+        # ... and has a Visual Studio launch entry that runs it on the phone through ngage-link
+        launch = json.load(open(os.path.join(src, "launch.vs.json")))["configurations"][0]
+        assert launch["program"].endswith("ngage-link.exe") and launch["args"][0] == "run", p
         with tempfile.TemporaryDirectory() as td:
-            _cmake_build(src, td, ["-DCMAKE_PREFIX_PATH=" + os.path.join(ROOT, "sdk", "extras", "lib", "cmake"),
-                                   "-DBUILD_CI_WORKFLOW=ON"])
+            env = dict(os.environ, NGAGESDK=ROOT.replace(os.sep, "/"))
+            run(["cmake", "-S", src, "--preset", "ngage-release", "-B", td, "-DBUILD_CI_WORKFLOW=ON"], env=env)
+            run(["cmake", "--build", td], env=env)
             outs = [f for f in os.listdir(td) if f.endswith((".exe", ".app"))]
             assert outs, p
+            assert launch["projectTarget"] in outs, (p, launch["projectTarget"], outs)
             for f in outs:
                 assert e32image.verify(open(os.path.join(td, f), "rb").read()) == [], (p, f)
         built.append(p)
