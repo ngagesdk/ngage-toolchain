@@ -104,7 +104,7 @@ def png2mbm_matches_bmconv():
     for buf in (bytes(range(200)) + b"\0" * 2000, b"\1\1\2" * 50 + bytes(range(256))):
         c = png2mbm.compress_byte_data(buf)
         assert c is None or png2mbm.decompress(c, 1, len(buf)) == buf
-    for buf in (b"".join(bytes((i, 0, 0)) for i in range(200)) + b"\1\1\1" * 2000, b"\7\8\9" * 300):
+    for buf in (b"".join(bytes((i, 0, 0)) for i in range(200)) + b"\1\1\1" * 2000, b"\7\\8\\9" * 300):
         c = png2mbm.compress_24bit_data(buf)
         assert c is None or png2mbm.decompress(c, 3, len(buf)) == buf
 

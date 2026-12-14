@@ -90,6 +90,22 @@ def main(src):
          '  fputs (".LNGAGE_line_end:\\n", asm_out_file);  /* ngage */\n'
          "}\n\f\n/* Given a pointer to a BLOCK node"),
     ])
+    # 5. native Windows (MinGW) host: the bundled bison hardcodes /tmp for its
+    #    scratch files, which a native executable cannot resolve
+    patch(os.path.join(src, "bison", "files.c"), [
+        ("  tmp_len = strlen (tmp_base);\n",
+         "#ifdef _WIN32\n"
+         "  {  /* ngage: native Windows has no /tmp */\n"
+         "    static char ngage_tmp[1024];\n"
+         "    char *t = getenv (\"TEMP\");\n"
+         "    if (t == 0) t = getenv (\"TMP\");\n"
+         "    if (t == 0) t = \".\";\n"
+         "    sprintf (ngage_tmp, \"%s\\\\b.\", t);\n"
+         "    tmp_base = ngage_tmp;\n"
+         "  }\n"
+         "#endif\n"
+         "  tmp_len = strlen (tmp_base);\n"),
+    ])
 
 
 if __name__ == "__main__":
