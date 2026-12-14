@@ -1978,8 +1978,26 @@ static void stop_reply(gdbs_t *G)
         sig = 5;                                   /* SIGTRAP */
     else if (reason == D_REASON_INTERRUPT)
         sig = 2;                                   /* SIGINT */
-    else if (reason == 6)                          /* undefined instruction */
-        sig = bp_find(G, G->L->stop_pc) >= 0 || bp_find(G, G->L->stop_pc & ~1UL) >= 0 ? 5 : 4;
+    else if (reason == 6) {                        /* undefined instruction */
+        /* A breakpoint, unless the instruction there is a real undefined one. The program can hit
+           a breakpoint just as gdb removes it (pause, stepping), or one that gdb wrote with M/X,
+           so the breakpoint table alone is not enough: look at what is there now. */
+        unsigned long pc = G->L->stop_pc & ~1UL;
+        unsigned char w[4];
+        sig = 5;
+        if (bp_find(G, pc) < 0 && bp_find(G, G->L->stop_pc) < 0 && mem_read(G, pc, w, 4) == 0) {
+            unsigned long arm = w[0] | (unsigned long)w[1] << 8 | (unsigned long)w[2] << 16 |
+                                (unsigned long)w[3] << 24;
+            unsigned thumb = w[0] | (unsigned)w[1] << 8;
+            int ours = (G->L->stop_pc & 1) ? thumb == 0xDE01 || thumb == 0xBE00 :
+                       arm == 0xE7F001F0UL || arm == 0xE7FFDEFEUL;    /* ours and gdb's own */
+            /* ARMv4T undefined space: cond 0111 xxx1 (the one gdb and we use) */
+            int undef = (G->L->stop_pc & 1) ? (thumb & 0xFF00) == 0xDE00 :
+                        ((arm >> 25) & 7) == 3 && (arm & 0x10) && (arm >> 28) != 0xF;
+            if (undef && !ours)
+                sig = 4;                           /* SIGILL: a real one */
+        }
+    }
     else if (reason == 1 || reason == 13 || reason == 14 || reason == 15 || reason == 16 || reason == 17 ||
              reason == 19)
         sig = 8;                                   /* SIGFPE */
@@ -1997,8 +2015,10 @@ static void run_until_stop(gdbs_t *G)
     rd_t r;
     int st;
     cache_clear(G);
-    L->stopped = 0;
     st = dbg_request(G, D_RESUME, NULL, &rsp, &r);
+    /* a stop reported before the program resumed is old news: a pause that crossed a breakpoint
+       reports the same stop twice, and the second report arrives while waiting for this reply */
+    L->stopped = 0;
     if (st) {
         info("ngage-link: cannot resume the program: %s", sym_error(st));
         L->stopped = 1;
