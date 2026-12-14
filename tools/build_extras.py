@@ -47,10 +47,15 @@ def fetch(repo, rev, dest):
     sh(["git", "-C", dest, "submodule", "update", "-q", "--init", "--depth", "1", "--recursive"])
 
 
+# Third-party sources: their warnings (e.g. -Wdouble-promotion, which fixed-point
+# mode enables) are not ours to fix, so build them quietly.
+QUIET = ["-DCMAKE_C_FLAGS=-w", "-DCMAKE_CXX_FLAGS=-w"]
+
+
 def cmake_build(src, build, prefix, defs):
     toolchain = os.path.join(ROOT, "cmake", "ngage-toolchain.cmake")
     cmd = ["cmake", "-G", "Ninja", "-S", src, "-B", build, "-DCMAKE_TOOLCHAIN_FILE=" + toolchain,
-           "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=" + prefix, "-DCMAKE_PREFIX_PATH=" + prefix]
+           "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=" + prefix, "-DCMAKE_PREFIX_PATH=" + prefix] + QUIET
     cmd += ["-D%s=%s" % kv for kv in defs.items()]
     sh(cmd)
     sh(["cmake", "--build", build])
@@ -63,7 +68,7 @@ def zlib_build(src, build, prefix):
     the name the previous extras package used (lib/zlib.lib)."""
     toolchain = os.path.join(ROOT, "cmake", "ngage-toolchain.cmake")
     sh(["cmake", "-G", "Ninja", "-S", src, "-B", build, "-DCMAKE_TOOLCHAIN_FILE=" + toolchain,
-        "-DCMAKE_BUILD_TYPE=Release", "-DZLIB_BUILD_EXAMPLES=OFF"])
+        "-DCMAKE_BUILD_TYPE=Release", "-DZLIB_BUILD_EXAMPLES=OFF"] + QUIET)
     sh(["cmake", "--build", build, "--target", "zlibstatic"])
     lib = os.path.join(build, "zlibstatic.lib")
     if not os.path.isfile(lib):
