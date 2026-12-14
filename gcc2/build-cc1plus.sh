@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the Symbian GCC 2.9x C/C++ front ends (cc1, cc1plus) natively.
 #
-#   build-cc1plus.sh <gcc-539 tarball or extracted 'src' dir> <install prefix>
+#   build-cc1plus.sh <gcc-539 tarball, extracted 'src' dir or checkout> <install prefix>
 #
 # Only cc1/cc1plus are needed: preprocessing is done by clang, assembly by
 # llvm-mc and linking by ld.lld.  No Cygwin, no binutils 2.9.
@@ -9,19 +9,32 @@
 set -e
 SRC_IN="$1"
 PREFIX="$2"
-[ -n "$SRC_IN" ] && [ -n "$PREFIX" ] || { echo "usage: $0 <gcc-539 src|tarball> <prefix>"; exit 1; }
+[ -n "$SRC_IN" ] && [ -n "$PREFIX" ] || { echo "usage: $0 <gcc-539 src|checkout|tarball> <prefix>"; exit 1; }
 HERE=$(cd "$(dirname "$0")" && pwd)
-WORK=${NGAGE_GCC2_WORK:-$(mktemp -d)}
+if [ -n "$NGAGE_GCC2_WORK" ]; then
+    WORK=$NGAGE_GCC2_WORK
+else
+    WORK=$(mktemp -d)
+    trap 'rm -rf "$WORK"' EXIT
+fi
 mkdir -p "$WORK" "$PREFIX"
+PREFIX=$(cd "$PREFIX" && pwd)   # the build below changes directory
 
+# Accept a tarball, an extracted 'src' directory, or a checkout that contains
+# 'src' (github.com/ngagesdk/gcc-539-2aeh-source).  Directories are copied, so
+# the patches below never modify the caller's tree.
+rm -rf "$WORK/srcroot"
+mkdir -p "$WORK/srcroot"
 if [ -f "$SRC_IN" ]; then
     echo "extracting $SRC_IN"
-    mkdir -p "$WORK/srcroot"
     tar xf "$SRC_IN" -C "$WORK/srcroot"
-    SRC="$WORK/srcroot/src"
 else
-    SRC="$SRC_IN"
+    [ -f "$SRC_IN/src/gcc/cp/class.c" ] && SRC_IN="$SRC_IN/src"
+    [ -f "$SRC_IN/gcc/cp/class.c" ] || { echo "not a gcc-539 source tree: $SRC_IN"; exit 1; }
+    echo "copying $SRC_IN"
+    cp -R "$SRC_IN" "$WORK/srcroot/src"
 fi
+SRC="$WORK/srcroot/src"
 [ -f "$SRC/gcc/cp/class.c" ] || { echo "not a gcc-539 source tree: $SRC"; exit 1; }
 
 python3 "$HERE/patch_gcc2.py" "$SRC"

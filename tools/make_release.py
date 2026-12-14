@@ -84,7 +84,7 @@ def main(argv=None):
     missing = [p for p in (os.path.join(cfg.implib_dir, "euser.a"), os.path.join(cfg.lib_dir, "crt0_exe.o"),
                            cfg.gcc2_cc1plus, cfg.extras or "<extras>") if not os.path.exists(p)]
     if missing:
-        print("make_release: run ngage-setup --legacy-sources ... --with-extras first; missing: %s" % missing,
+        print("make_release: run ngage-setup first; missing: %s" % missing,
               file=sys.stderr)
         return 1
     exe = ".exe" if a.platform == "windows" else ""

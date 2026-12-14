@@ -9,6 +9,9 @@ MSYS2/MinGW) from the community source tarballs:
 
     python3 build_legacy_tools.py <dir with the tarballs> <install dir>
 
+Unpacked source directories (rcomp-7.0.1, bmconv-1.1.0-2, makesis-2.0.0,
+petran-1.1.0, as in github.com/ngagesdk/gnupoc-package/tools) work too.
+
 Host-portability patches applied (generated files are unchanged):
   * <iostream.h>-style headers -> shims for the ISO headers
   * rcomp: friend operator<< made visible to qualified lookup;
@@ -29,7 +32,7 @@ CXXFLAGS = ["-w", "-fpermissive", "-std=gnu++98", "-include", "cstdlib", "-inclu
             "-include", "iostream", "-include", "algorithm", "-include", "string"]
 
 
-def extract(tarball, dest):
+def extract_tarball(tarball, dest):
     with tarfile.open(tarball) as t:
         t.extractall(dest)
     dirs = [d for d in glob.glob(os.path.join(dest, "*")) if os.path.isdir(d)]
@@ -108,26 +111,35 @@ def main(arc, out):
     wrappers(wrap, shim)
     env = dict(os.environ, PATH=wrap + os.pathsep + os.environ["PATH"])
 
-    def find(pattern):
-        c = sorted(glob.glob(os.path.join(arc, pattern)))
+    def find(name):
+        """<name>_<ver>.tar.gz, or an unpacked <name>-<ver> / <name>_<ver> directory
+        (e.g. gnupoc-package/tools/rcomp-7.0.1)."""
+        c = sorted(glob.glob(os.path.join(arc, name + "_*.tar.gz")) +
+                   [d for d in glob.glob(os.path.join(arc, name + "[-_]*")) if os.path.isdir(d)])
         if not c:
-            raise SystemExit("missing %s in %s" % (pattern, arc))
+            raise SystemExit("missing %s_<version>.tar.gz (or a %s-<version> directory) in %s" % (name, name, arc))
         return c[-1]
 
+    def extract(src, dest):
+        if os.path.isdir(src):  # copy: the patches below must not modify the caller's tree
+            shutil.copytree(src, os.path.join(dest, os.path.basename(src)))
+            return os.path.join(dest, os.path.basename(src))
+        return extract_tarball(src, dest)
+
     built = []
-    src = extract(find("rcomp_*.tar.gz"), os.path.join(work, "rcomp"))
+    src = extract(find("rcomp"), os.path.join(work, "rcomp"))
     patch_rcomp(src)
     make(src, env)
     built.append(os.path.join(src, "src", "rcomp"))
-    src = extract(find("bmconv_*.tar.gz"), os.path.join(work, "bmconv"))
+    src = extract(find("bmconv"), os.path.join(work, "bmconv"))
     patch_bmconv(src)
     make(src, env)
     built.append(os.path.join(src, "src", "bmconv"))
-    src = extract(find("makesis_*.tar.gz"), os.path.join(work, "makesis"))
+    src = extract(find("makesis"), os.path.join(work, "makesis"))
     patch_makesis(src)
     make(src, env)
     built.append(os.path.join(src, "src", "makesis"))
-    src = extract(find("petran_*.tar.gz"), os.path.join(work, "petran"))
+    src = extract(find("petran"), os.path.join(work, "petran"))
     e = os.path.join(src, "e32uid")
     subprocess.check_call([os.path.join(wrap, "g++"), "-I" + os.path.join(src, "inc"),
                            os.path.join(e, "uidcrc.cpp"), os.path.join(e, "e32uid.cpp"), "-o",

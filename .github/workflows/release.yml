@@ -1,10 +1,7 @@
 # Builds, tests and packages the N-Gage SDK for Windows and Linux.
 #
-# One-time setup by a maintainer: create a release named "legacy-sources" in
-# this repository and attach the GPL/community source tarballs the GCC2
-# backend and legacy tools are built from:
-#   gcc-539-2aeh-source.tar.bz2  rcomp_7.0.1-2.tar.gz  bmconv_1.1.0-2.tar.gz
-#   makesis_2.0.0-1.tar.gz       petran_1.0.0-2.tar.gz
+# The GCC2 backend and the legacy host tools are built from sources that
+# ngage-setup fetches itself (see docs/LEGACY-SOURCES.md).
 #
 # Pushing a tag v* publishes ngagesdk-windows-x64.zip and
 # ngagesdk-linux-x64.tar.xz as a GitHub release.
@@ -39,12 +36,8 @@ jobs:
           "$RUNNER_TEMP/llvm/bin/clang" --version
           echo "LLVM_DIR=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
 
-      - name: Legacy sources
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download legacy-sources --repo "${{ github.repository }}" --dir "$RUNNER_TEMP/legacy"
-
       - name: Setup (SDK, runtime, libraries, GCC2 backend, legacy tools, SDL3)
-        run: ./bin/ngage-setup --llvm-bin "$LLVM_DIR/bin" --legacy-sources "$RUNNER_TEMP/legacy" --with-extras
+        run: ./bin/ngage-setup --llvm-bin "$LLVM_DIR/bin"
 
       - name: Tests
         run: python3 tests/run_tests.py
@@ -94,9 +87,8 @@ jobs:
           "PY=$t/python/python.exe" | Out-File -Append $env:GITHUB_ENV
           "PY_DIR=$t/python" | Out-File -Append $env:GITHUB_ENV
 
-      - name: Legacy sources
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download legacy-sources --repo "${{ github.repository }}" --dir "$env:RUNNER_TEMP/legacy"
+      - name: GCC 2.9x source
+        run: git -c core.autocrlf=false clone -q --depth 1 https://github.com/ngagesdk/gcc-539-2aeh-source "$env:RUNNER_TEMP/gcc-539-2aeh-source"
 
       - name: Native launchers (bin/*.exe)
         shell: msys2 {0}
@@ -109,14 +101,14 @@ jobs:
 
       - name: Setup (SDK, runtime, import and static libraries)
         run: |
-          & $env:PY -E -s python/ngage/launch.py ngage-setup --llvm-bin "$env:LLVM_DIR/bin"
+          & $env:PY -E -s python/ngage/launch.py ngage-setup --llvm-bin "$env:LLVM_DIR/bin" --no-extras
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: GCC2 backend (native MinGW build)
         id: gcc2
         continue-on-error: true
         shell: msys2 {0}
-        run: sh gcc2/build-cc1plus.sh "$(cygpath -u "$RUNNER_TEMP")/legacy/gcc-539-2aeh-source.tar.bz2" libexec/gcc2
+        run: sh gcc2/build-cc1plus.sh "$(cygpath -u "$RUNNER_TEMP")/gcc-539-2aeh-source" libexec/gcc2
 
       - name: GCC2 backend fallback (the SDK's own compiler binaries)
         if: steps.gcc2.outcome != 'success'

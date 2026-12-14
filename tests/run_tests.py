@@ -281,6 +281,59 @@ GLDEF_C TInt E32Main() { CTicker* t = new CTicker; TInt c = t->iCount; delete t;
 
 
 @test
+def gcc2_debug_info():
+    """-g on GCC2 C++ (CMake Debug): DWARF 2 with line info, nothing loaded, image unchanged."""
+    cfg = Config()
+    if not os.path.exists(cfg.gcc2_cc1plus):
+        return "skipped (GCC2 backend not installed)"
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "dbg.cpp")
+        code = r'''
+#include <e32base.h>
+class CCounter : public CBase {
+public:
+  TInt Step(TInt aBy)
+    {
+    iValue += aBy;
+    return iValue;
+    }
+  TInt iValue;
+};
+GLDEF_C TInt E32Main()
+  {
+  CCounter* c = new CCounter;
+  TInt r = c->Step(3);
+  delete c;
+  return r;
+  }
+'''
+        open(src, "w").write(code)
+        step_line = code.splitlines().index("    iValue += aBy;") + 1
+        obj = os.path.join(td, "dbg.o")
+        run([tool("ngage-g++2"), "-g", "-c", src, "-o", obj])
+        sec = run([cfg.tool("llvm-readelf"), "-S", "-W", obj])
+        for name in (".debug_info", ".debug_line", ".debug_abbrev"):
+            m = re.search(r"\s%s\s+PROGBITS\s+\S+\s+\S+\s+\S+\s+\S+\s*(\S*)\s" % re.escape(name), sec)
+            assert m, "%s missing" % name
+            assert "A" not in m.group(1), "%s must not be allocated" % name
+        dd = cfg.tool("llvm-dwarfdump")
+        if not os.path.exists(dd) and not shutil.which(dd):
+            return "partially skipped (no llvm-dwarfdump)"
+        out = run([dd, "--verify", obj])
+        assert "No errors." in out, out[-2000:]
+        lines = run([dd, "--debug-line", obj])
+        assert re.search(r"^0x[0-9a-f]+\s+%d\s+0\s+\d+\s" % step_line, lines, re.M), \
+            "no line-table row for 'iValue += aBy' (line %d)" % step_line
+        info = run([dd, "--debug-info", obj])
+        assert '"CCounter"' in info and '"Step"' in info and '"aBy"' in info
+        # -g must not change the E32 image apart from its header time stamp
+        exe_g, exe = os.path.join(td, "g.exe"), os.path.join(td, "n.exe")
+        run([tool("ngage-g++2"), "-g", "-O2", src, "-o", exe_g])
+        run([tool("ngage-g++2"), "-O2", src, "-o", exe])
+        assert os.path.getsize(exe_g) == os.path.getsize(exe), "debug info leaked into the E32 image"
+
+
+@test
 def export_all_means_export_c():
     """build_dll without a .def (--export-all) exports the EXPORT_C functions only, NewApplication
     first, like the previous toolchain's dlltool --output-def (apparc calls ordinal 1 of an .app)."""
