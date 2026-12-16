@@ -102,3 +102,6 @@ for that. gdb single-steps by planting breakpoints itself (`vCont;c` only).
   so an interrupted transfer never leaves a half-written program.
 * A program started by `START` is killed before its files are replaced and
   before the next `START`.
+
+The host asks `GET` for 8 KB at a time: a 32 KB reply loses the connection
+and restarts the phone.
