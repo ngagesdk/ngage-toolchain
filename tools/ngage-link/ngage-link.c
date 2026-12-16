@@ -1674,7 +1674,7 @@ static int cmd_get(const options_t *o, const char *path, const char *local)
         req.len = 0;
         b_str(&req, p);
         b_u32(&req, off);
-        b_u32(&req, 32768);
+        b_u32(&req, CHUNK);   /* a 32 KB reply brings the phone down */
         st = request(&L, CH_FILES, F_GET, &req, &rsp, &r);
         if (st)
             die("%s: %s", p, sym_error(st));
