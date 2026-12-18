@@ -1,0 +1,35 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "ngage-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "toolchainFile": "${sourceDir}/../../cmake/ngage-toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "${sourceDir}/../../sdk/extras/lib/cmake"
+      }
+    },
+    {
+      "name": "ngage-debug",
+      "displayName": "Nokia N-Gage (Debug)",
+      "description": "Debug build with DWARF debug info in <target>.elf",
+      "inherits": "ngage-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "ngage-release",
+      "displayName": "Nokia N-Gage (Release)",
+      "description": "Optimised build",
+      "inherits": "ngage-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "ngage-debug", "displayName": "Nokia N-Gage (Debug)", "configurePreset": "ngage-debug" },
+    { "name": "ngage-release", "displayName": "Nokia N-Gage (Release)", "configurePreset": "ngage-release" }
+  ]
+}

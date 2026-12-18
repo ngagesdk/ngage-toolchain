@@ -1,0 +1,104 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug minimal.exe on N-Gage (Bluetooth)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/ngage-debug/minimal.exe.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "debugServerArgs": "debug ${workspaceFolder}/out/build/ngage-debug/minimal.exe",
+      "serverStarted": "listening on port 2345",
+      "serverLaunchTimeout": 180000,
+      "filterStdout": true,
+      "filterStderr": true,
+      "preLaunchTask": "N-Gage: build",
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ],
+      "linux": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+      },
+      "osx": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+      }
+    },
+    {
+      "name": "minimal.exe on N-Gage (Bluetooth)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "args": [
+        "run",
+        "${workspaceFolder}/out/build/ngage-debug/minimal.exe"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      },
+      "osx": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      }
+    },
+    {
+      "name": "Debug minimal.exe on emulator (whole phone)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/ngage-debug/minimal.exe.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceFolder}/../../bin/ngage-emu.exe",
+      "debugServerArgs": "run --gdb-app --app \"${workspaceFolder}/out/build/ngage-debug/minimal.exe\" --recognizer \"${workspaceFolder}/../../lib/ngagelink/ngagelink.mdl\"",
+      "serverStarted": "gdb: application ready",
+      "serverLaunchTimeout": 180000,
+      "filterStdout": true,
+      "filterStderr": true,
+      "launchCompleteCommand": "exec-continue",
+      "preLaunchTask": "N-Gage: build",
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ],
+      "linux": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-emu"
+      },
+      "osx": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-emu"
+      }
+    },
+    {
+      "name": "Run minimal.exe on emulator",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-emu.exe",
+      "args": ["run", "--app", "${workspaceFolder}/out/build/ngage-debug/minimal.exe", "--recognizer", "${workspaceFolder}/../../lib/ngagelink/ngagelink.mdl"],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"},
+      "osx": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"}
+    }
+  ]
+}

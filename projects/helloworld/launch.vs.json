@@ -1,0 +1,36 @@
+{
+  "version": "0.2.1",
+  "defaults": {},
+  "configurations": [
+    {
+      "type": "default",
+      "project": "ngage-link.exe",
+      "name": "HelloWorld.app on N-Gage (Bluetooth)",
+      "args": [
+        "run",
+        "--build",
+        "out\\build\\ngage-debug\\HelloWorld.app"
+      ],
+      "debugType": "native"
+    },
+    {
+      "type": "default",
+      "project": "ngage-link.exe",
+      "name": "HelloWorld.app deploy to N-Gage (Bluetooth)",
+      "args": [
+        "deploy",
+        "--build",
+        "out\\build\\ngage-debug\\HelloWorld.app"
+      ],
+      "debugType": "native"
+    },
+    {
+      "type": "default",
+      "project": "ngage-emu.exe",
+      "name": "Run HelloWorld.app on emulator",
+      "currentDir": "${workspaceRoot}",
+      "args": ["run", "--app", "out\\build\\ngage-debug\\HelloWorld.app", "--recognizer", "..\\..\\lib\\ngagelink\\ngagelink.mdl"],
+      "noDebug": true
+    }
+  ]
+}

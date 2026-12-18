@@ -2,66 +2,112 @@
 
 # ngage-toolchain
 
-[![Continuous Integration](https://github.com/ngagesdk/ngage-toolchain/actions/workflows/nokia-ngage.yml/badge.svg)](https://github.com/ngagesdk/ngage-toolchain/actions/workflows/nokia-ngage.yml)
+[![Release](https://github.com/ngagesdk/ngage-toolchain/actions/workflows/release.yml/badge.svg)](https://github.com/ngagesdk/ngage-toolchain/actions/workflows/release.yml)
 
-A C/C++ homebrew toolchain for the Nokia N-Gage.
+A modern C/C++ homebrew toolchain for the Nokia N-Gage.
 
-## What is this all about?
+Existing projects build unchanged, but under the hood:
 
-This toolchain is the heart of the Nokia N-Gage SDK project.
+* C is compiled by upstream clang (LLVM 17+).
+* C++ is compiled by the original Symbian GCC 2.9x, rebuilt natively (no
+  Cygwin), or by clang if you opt in.
+* Linking uses ld.lld and an ELF to E32 post-linker.
+* One download, no setup step: SDK, SDL3, SDL3_mixer, LLVM and (on Windows)
+  Python are included.
+* Fixed-point arithmetic by default.
+* Application icons from PNG (`ngage-png2mbm`, `build_mbm()`), no
+  hand-made BMP pairs.
+* Runs on Windows and Linux.
+* Deploy and run on the phone over Bluetooth (`ngage-link`).
 
-The project provides a collection of tools, libraries, and
-documentation that allows to develop homebrew software for the
-Nokia N-Gage.  It includes a C/C++ toolchain, a collection of
-example applications, and a set of libraries that are compatible
-with the N-Gage's hardware. 
+## Install
 
-## Where do I start?
+Download a release package and unpack it anywhere:
 
-Clone the toolchain:
+* Windows x64: `ngagesdk-windows-x64.zip`
+* Linux x64: `ngagesdk-linux-x64.tar.xz`
 
-```bash
-git clone https://github.com/ngagesdk/ngage-toolchain.git
+Optionally run `ngage-env.bat` (Windows) or `. ngage-env.sh` (Linux) to set
+`NGAGESDK`, `CMAKE_TOOLCHAIN_FILE` and `PATH`.
+
+## Build a project
+
+```sh
+cmake -G Ninja -S projects/template -B build \
+      -DCMAKE_TOOLCHAIN_FILE=$NGAGESDK/cmake/ngage-toolchain.cmake \
+      -DCMAKE_PREFIX_PATH=$NGAGESDK/sdk/extras/lib/cmake
+cmake --build build
 ```
 
-Create the environment variable `$NGAGESDK` and set it to the
-root-directory of the toolchain.  
-**Important**: Since normalizing paths with CMake does not seem to work
-properly, be sure to use slashes instead of backslashes,
-e.g. `C:/ngage-toolchain`.
+Visual Studio's CMake integration works too: just open the project folder.
 
-Once you are done, open the `setup` directory in Visual Studio and wait
-until the CMake solution has finished generating.  That's it.
+All variables, library targets and helper functions of the previous toolchain
+still work. To use clang for your own C++ code:
 
-### Important
+```cmake
+set(NGAGE_CXX_BACKEND clang)
+ngage_gcc2_sources(ui_glue.cpp)  # code that subclasses SDK classes stays on GCC2
+```
 
-The C++ compiler for Symbian S60 is based on Cygwin and requires access
-to `cygwin1.dll`.  In order for this DLL to be found, the `$PATH`
-environment variable must be updated.
+Pass `-DNGAGE_FIXED_POINT=OFF` for conventional floating point.
 
-The same applies to the C compiler, which, however, requires access to
-different DLLs.
+## Run on a real N-Gage
 
-It should be sufficient to add these two paths to your `$PATH`
-environment variable:
+```sh
+ngage-link setup                          # once: pair and install the agent on the phone
+cmake --build build --target template-run # build, copy over Bluetooth, start, report the exit
+```
 
-`%NGAGESDK%\sdk\sdk\6.1\Shared\EPOC32\gcc\bin`  
-`%NGAGESDK%\sdk\sdk\6.1\Shared\EPOC32\ngagesdk\bin`
+See [docs/NGAGE-LINK.md](docs/NGAGE-LINK.md).
 
-## Licence and Credits
+See [docs/MIGRATION.md](docs/MIGRATION.md) and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 
-- This project is licensed under the "The MIT License".  See the file
-  [LICENSE.md](LICENSE.md) for details.
+## Building the SDK itself
 
-- The SDK itself is from Nokia and various third-party sources.
-  These components are not subject to the terms of "The MIT License".
+```sh
+git clone https://github.com/ngagesdk/ngage-toolchain.git ngagesdk && cd ngagesdk
+bin/ngage-setup
+python3 tests/run_tests.py
+python3 tools/make_release.py --platform linux --out dist
+```
 
-- The [N-Gage SDK logo](media/) by [Dan Whelan](https://danwhelan.ie) is
-  licensed under a Creative Commons [Attribution-ShareAlike 4.0
-  International (CC BY-SA
-  4.0)](https://creativecommons.org/licenses/by-sa/4.0/) license.
+Requirements: Python 3.8+, CMake 3.19+, Ninja, git, LLVM 17+ and a host C
+compiler (GCC/clang on Linux, MSYS2 MinGW on Windows).
 
-If you are interested in the Nokia N-Gage in general, you are cordially
-invited to visit our small online community. You can find us on
-[Discord](https://discord.gg/dbUzqJ26vs) and
-[Telegram](https://t.me/nokia_ngage).
+On Windows, `ngage-setup` downloads LLVM 23.1.7 (about 1 GB) into `llvm/`
+when no full LLVM is found, and upgrades an older bundled LLVM on subsequent
+online runs. The previous installation is preserved in an `llvm-backup-*`
+folder. The official LLVM installer lacks `llvm-mc`, so it cannot be used;
+`--llvm-bin DIR` or `NGAGE_LLVM_BIN` selects another full LLVM without updating it.
+Offline runs keep the existing version.
+
+`ngage-setup` downloads everything it needs: the N-Gage SDK, the GCC 2.9x
+source ([ngagesdk/gcc-539-2aeh-source](https://github.com/ngagesdk/gcc-539-2aeh-source)),
+the rcomp, bmconv, makesis and petran sources, SDL3 and ngage-emu. It builds the GCC2
+backend and these tools natively. Emulator source is fetched into a managed
+checkout and updated using `git pull --ff-only` on subsequent setup runs; local
+changes are never overwritten. For development, `--ngage-emu-source DIR` uses
+a local checkout without updating it; `setup.cmd` accepts the same path via
+`NGAGE_EMU_SOURCE`. Offline, pass `--offline --legacy-sources DIR` and either
+have the emulator source and its dependencies cached or add `--no-emu` (see
+[docs/LEGACY-SOURCES.md](docs/LEGACY-SOURCES.md)). The emulator is built with
+the configured LLVM Clang. On Windows, it also needs Visual Studio C++ Build
+Tools and the Windows SDK; setup initializes their environment itself. The
+SDK's own compiler and tool binaries are used for GCC2 unless built in MSYS2.
+The emulator also requires a separately installed phone firmware.
+
+Debug builds (`-DCMAKE_BUILD_TYPE=Debug`, Visual Studio's default) carry DWARF 2
+for both clang and GCC2 code in `<target>.elf`, readable by `gdb-multiarch` or
+`arm-none-eabi-gdb`.
+
+## Status
+
+All example projects, SDL3 and SDL3_mixer build and the automated tests pass.
+The images have not been run on N-Gage hardware or an emulator yet.
+
+## License
+
+The toolchain is MIT licensed (`LICENSE.md`). The Nokia SDK and the extras
+keep their own licenses. `third_party/compiler-rt` is Apache-2.0 WITH
+LLVM-exception. The GCC2 backend is GPL-2.0.
