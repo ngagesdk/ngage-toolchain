@@ -40,7 +40,7 @@ target_compile_definitions(ngagelink PRIVATE __DLL__)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ngagelink.exports" "CreateRecognizer__Fv\n")
 target_link_options(ngagelink PRIVATE --dll "--uid2=0x10003A19" "--uid3=${NGAGE_LINK_UID_RECOGNIZER}"
                     "--exports=${CMAKE_CURRENT_BINARY_DIR}/ngagelink.exports")
-target_link_libraries(ngagelink PRIVATE apmime)
+target_link_libraries(ngagelink PRIVATE apmime apgrfx apparc efsrv)
 
 # The SIS: "!:" lets the installer offer the memory card, which is the default
 # place for everything ngage-link installs (a full C: drive can hang the phone).

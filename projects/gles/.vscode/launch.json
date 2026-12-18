@@ -56,6 +56,63 @@
         "MIMode": "gdb",
         "externalConsole": false
       }
+    },
+    {
+      "name": "Debug gles.exe on emulator",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/out/build/ngage-debug/gles.exe.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "debugServerArgs": "debug --emulator ${workspaceFolder}/out/build/ngage-debug/gles.exe",
+      "serverStarted": "listening on port 2345",
+      "serverLaunchTimeout": 180000,
+      "filterStdout": true,
+      "filterStderr": true,
+      "preLaunchTask": "N-Gage: build",
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ],
+      "linux": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+      },
+      "osx": {
+        "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+      }
+    },
+    {
+      "name": "gles.exe on emulator",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "args": [
+        "run",
+        "--emulator",
+        "${workspaceFolder}/out/build/ngage-debug/gles.exe"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      },
+      "osx": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      }
     }
   ]
 }

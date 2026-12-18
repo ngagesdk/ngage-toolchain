@@ -25,6 +25,17 @@
         "MIMode": "gdb",
         "externalConsole": false
       }
+    },
+    {
+      "name": "Run HelloWorld.app on emulator",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-emu.exe",
+      "args": ["run", "--app", "${workspaceFolder}/out/build/ngage-debug/HelloWorld.app", "--recognizer", "${workspaceFolder}/../../lib/ngagelink/ngagelink.mdl"],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"},
+      "osx": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"}
     }
   ]
 }

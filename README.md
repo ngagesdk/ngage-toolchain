@@ -75,16 +75,27 @@ python3 tools/make_release.py --platform linux --out dist
 Requirements: Python 3.8+, CMake 3.19+, Ninja, git, LLVM 17+ and a host C
 compiler (GCC/clang on Linux, MSYS2 MinGW on Windows).
 
-On Windows, `ngage-setup` downloads LLVM 18.1.8 (about 1 GB, once) into `llvm/`
-when no full LLVM is found. The official LLVM installer lacks `llvm-mc`, so it
-cannot be used; `--llvm-bin DIR` picks another full LLVM.
+On Windows, `ngage-setup` downloads LLVM 23.1.7 (about 1 GB) into `llvm/`
+when no full LLVM is found, and upgrades an older bundled LLVM on subsequent
+online runs. The previous installation is preserved in an `llvm-backup-*`
+folder. The official LLVM installer lacks `llvm-mc`, so it cannot be used;
+`--llvm-bin DIR` or `NGAGE_LLVM_BIN` selects another full LLVM without updating it.
+Offline runs keep the existing version.
 
 `ngage-setup` downloads everything it needs: the N-Gage SDK, the GCC 2.9x
 source ([ngagesdk/gcc-539-2aeh-source](https://github.com/ngagesdk/gcc-539-2aeh-source)),
-the rcomp, bmconv, makesis and petran sources, and SDL3. It builds the GCC2
-backend and these tools natively. Offline, pass `--offline --legacy-sources DIR`
-(see [docs/LEGACY-SOURCES.md](docs/LEGACY-SOURCES.md)). On Windows the SDK's own
-compiler and tool binaries are used instead unless you build them in MSYS2.
+the rcomp, bmconv, makesis and petran sources, SDL3 and ngage-emu. It builds the GCC2
+backend and these tools natively. Emulator source is fetched into a managed
+checkout and updated using `git pull --ff-only` on subsequent setup runs; local
+changes are never overwritten. For development, `--ngage-emu-source DIR` uses
+a local checkout without updating it; `setup.cmd` accepts the same path via
+`NGAGE_EMU_SOURCE`. Offline, pass `--offline --legacy-sources DIR` and either
+have the emulator source and its dependencies cached or add `--no-emu` (see
+[docs/LEGACY-SOURCES.md](docs/LEGACY-SOURCES.md)). The emulator is built with
+the configured LLVM Clang. On Windows, it also needs Visual Studio C++ Build
+Tools and the Windows SDK; setup initializes their environment itself. The
+SDK's own compiler and tool binaries are used for GCC2 unless built in MSYS2.
+The emulator also requires a separately installed phone firmware.
 
 Debug builds (`-DCMAKE_BUILD_TYPE=Debug`, Visual Studio's default) carry DWARF 2
 for both clang and GCC2 code in `<target>.elf`, readable by `gdb-multiarch` or
