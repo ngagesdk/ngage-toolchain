@@ -79,6 +79,25 @@ configuring a project that has a `launch.vs.json` copies `ngage-link.exe` next
 to it (git ignores the copy). In VS Code, use Run > Start Debugging or the
 "N-Gage: run" test task. `--build` works from the command line too.
 
+The examples also have "Run ... on emulator" entries and, for `.exe` programs,
+"Debug ... on emulator (whole phone)" entries. Setup builds `bin/ngage-emu`
+and the recognizer; install the emulator's firmware once with `ngage-emu
+install` first. The emulator stages the application and recognizer on a
+temporary card and starts it without Bluetooth. `.app` resources next to the
+application are staged too. Celeste's build also prepares its data files on
+the temporary card. In Visual Studio, configure and build the project before
+selecting an emulator entry; configuration copies `ngage-emu.exe` into the
+project folder. VS Code builds through its pre-launch task; use Run Without
+Debugging for its "Run ... on emulator" entry.
+
+The debug entry boots the emulator, stops the debug-built `.exe` at startup,
+and reports its code and data relocation to GDB. Rebuild the application after
+updating the SDK so it includes the current debug stub. Source breakpoints are
+matched in the application's address space. The debugger still controls the
+**whole phone**: stepping and pausing can stop in other code, and thread-aware
+debugging is not yet supported. `.app` debugging is not supported. Running or
+deploying through `ngage-link --emulator` does not work.
+
 ## Debugging on the phone
 
 Debug builds (the `ngage-debug` preset, or `CMAKE_BUILD_TYPE=Debug`) of

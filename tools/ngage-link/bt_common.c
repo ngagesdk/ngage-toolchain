@@ -50,6 +50,7 @@ nl_socket tcp_connect(const char *host, int port, char *err, size_t errlen)
     struct addrinfo hints, *res = NULL, *ai;
     char ports[16];
     nl_socket s = NL_BAD_SOCKET;
+    char why[256] = "no address";
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
@@ -67,12 +68,14 @@ nl_socket tcp_connect(const char *host, int port, char *err, size_t errlen)
             setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
             break;
         }
+        /* read the reason now: closing the socket clears it on Windows */
+        snprintf(why, sizeof why, "%s", sock_error_text());
         sock_close(s);
         s = NL_BAD_SOCKET;
     }
     freeaddrinfo(res);
     if (s == NL_BAD_SOCKET)
-        snprintf(err, errlen, "cannot connect to %s:%d (%s)", host, port, sock_error_text());
+        snprintf(err, errlen, "cannot connect to %s:%d (%s)", host, port, why);
     return s;
 }
 

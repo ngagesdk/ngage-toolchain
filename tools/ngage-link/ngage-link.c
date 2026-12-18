@@ -852,6 +852,9 @@ static int link_open(link_t *L, const options_t *o, int quiet_fail, char *err, s
         if (sscanf(o->transport, "tcp:%255[^:]:%d", host, &port) != 2)
             die("--transport must look like tcp:HOST:PORT");
         L->s = tcp_connect(host, port, e, sizeof e);
+        if (L->s == NL_BAD_SOCKET && !strcmp(o->transport, "tcp:127.0.0.1:20044"))
+            snprintf(e + strlen(e), sizeof e - strlen(e),
+                     " (is ngage-emu running? start it with: ngage-emu run <dir>)");
     } else {
         nl_addr a;
         int nf;
@@ -2633,7 +2636,9 @@ static void usage(void)
            "  --build          run, deploy, debug: build the file's CMake build directory first\n"
            "  --port N         debug: gdb port (default 2345)\n"
            "  --device ADDR    use this phone (default: the one from setup; env NGAGE_DEVICE)\n"
-           "  --transport tcp:HOST:PORT   talk to an agent over TCP (tests)\n"
+           "  --emulator       use the ngage-emu emulator on this PC instead of the phone\n"
+           "                   (its link port, default 20044; env NGAGE_LINK_TRANSPORT=emulator)\n"
+           "  --transport tcp:HOST:PORT   talk to an agent over TCP (tests, emulators)\n"
            "  -v               show every protocol frame\n",
            NL_VERSION);
 }
@@ -2669,6 +2674,8 @@ int main(int argc, char **argv)
             o.device = argv[++i];
         } else if (!strcmp(a, "--transport") && i + 1 < argc) {
             o.transport = argv[++i];
+        } else if (!strcmp(a, "--emulator")) {
+            o.transport = "emulator";
         } else if (!strcmp(a, "--args") && i + 1 < argc) {
             args = argv[++i];
         } else if (!strcmp(a, "--dir") && i + 1 < argc) {
@@ -2701,6 +2708,10 @@ int main(int argc, char **argv)
         o.transport = getenv("NGAGE_LINK_TRANSPORT");
     if (o.transport && !*o.transport)
         o.transport = NULL;
+    /* ngage-emu listens for ngage-link on this local port and hands the
+     * connection to the emulated phone's Bluetooth. */
+    if (o.transport && !strcmp(o.transport, "emulator"))
+        o.transport = "tcp:127.0.0.1:20044";
 #ifdef _WIN32
     {
         WSADATA wsa;

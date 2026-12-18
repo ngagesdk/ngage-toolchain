@@ -111,6 +111,11 @@ def main(argv=None):
         return 1
     copy(link, os.path.join(stage, "bin", "ngage-link" + exe))
     copy(link, os.path.join(stage, "bin", "ngage-gdb" + exe))      # the same program, starts the ARM gdb
+    emu = os.path.join(ROOT, "bin", "ngage-emu" + exe)
+    if not os.path.isfile(emu):
+        print("make_release: bin/ngage-emu%s missing: run ngage-setup" % exe, file=sys.stderr)
+        return 1
+    copy(emu, os.path.join(stage, "bin", "ngage-emu" + exe))
     tools = os.path.join(ROOT, "libexec", "tools")
     if os.path.isdir(tools):
         copy(tools, os.path.join(stage, "libexec", "tools"))

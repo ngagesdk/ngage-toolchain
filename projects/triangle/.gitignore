@@ -2,6 +2,7 @@
 out/
 build/
 .vs/
+.vscode/
 CMakeUserPresets.json
 *.exe.elf
 *.app.elf

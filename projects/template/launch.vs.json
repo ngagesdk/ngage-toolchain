@@ -45,6 +45,37 @@
         "out\\build\\ngage-debug\\template.exe"
       ],
       "debugType": "native"
+    },
+    {
+      "type": "cppdbg",
+      "name": "Debug template.exe on emulator (whole phone)",
+      "project": "ngage-emu.exe",
+      "cwd": "${workspaceRoot}",
+      "program": "${workspaceRoot}\\out\\build\\ngage-debug\\template.exe.elf",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceRoot}\\ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceRoot}\\ngage-emu.exe",
+      "debugServerArgs": "run --gdb-app --app \"${workspaceRoot}\\out\\build\\ngage-debug\\template.exe\" --recognizer \"${workspaceRoot}\\..\\..\\lib\\ngagelink\\ngagelink.mdl\"",
+      "serverStarted": "gdb: application ready",
+      "serverLaunchTimeout": 180000,
+      "filterStdout": true,
+      "filterStderr": true,
+      "launchCompleteCommand": "exec-continue",
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ]
+    },
+    {
+      "type": "default",
+      "project": "ngage-emu.exe",
+      "name": "Run template.exe on emulator",
+      "currentDir": "${workspaceRoot}",
+      "args": ["run", "--app", "out\\build\\ngage-debug\\template.exe", "--recognizer", "..\\..\\lib\\ngagelink\\ngagelink.mdl"],
+      "noDebug": true
     }
   ]
 }

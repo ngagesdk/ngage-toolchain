@@ -14,6 +14,8 @@ bin/*.exe
 bin/ngage-link
 bin/ngage-gdb
 llvm/
+llvm-backup-*/
+ngage-llvm-*/
 
 # editor and build output folders (as in the old SDK)
 .vs/

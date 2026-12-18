@@ -460,9 +460,69 @@ static TInt Setup(TStub &s)
     }
 
 extern "C" char __ngage_data_start[] __attribute__((weak));
+extern "C" void NglEmulatorStart(const TUint32 *aInfo);
+
+asm(
+"\t.text\n"
+"\t.align 2\n"
+"\t.global NglEmulatorStart\n"
+"NglEmulatorStart:\n"
+"\tmov r8, r8\n"
+"\tmov r9, r9\n"
+"\tmov r10, r10\n"
+"\tmov r11, r11\n"
+"\tbx lr\n"
+);
+
+static void NotifyEmulator()
+    {
+    RFs fs;
+    if (fs.Connect() != KErrNone)
+        return;
+    RFile request;
+    TInt r = request.Open(fs, _L("E:\\ngage-emu\\launch.txt"), EFileRead | EFileShareReadersOnly);
+    if (r == KErrNone)
+        {
+        TBuf8<KMaxFileName> bytes;
+        r = request.Read(bytes);
+        request.Close();
+        while (bytes.Length() && (bytes[bytes.Length()-1] == '\r' || bytes[bytes.Length()-1] == '\n'))
+            bytes.SetLength(bytes.Length()-1);
+        TFileName path;
+        path.Copy(bytes);
+        if (r == KErrNone && path.CompareF(RProcess().FileName()) == 0)
+            {
+            RFile image;
+            r = image.Open(fs, path, EFileRead | EFileShareReadersOnly);
+            if (r == KErrNone)
+                {
+                TBuf8<KHdrSize> hdr;
+                r = image.Read(0, hdr, KHdrSize);
+                image.Close();
+                if (r == KErrNone && hdr.Length() == KHdrSize)
+                    {
+                    const TUint8 *h = hdr.Ptr();
+                    TUint32 info[5];
+                    info[0] = 0x4e474442;
+                    info[1] = (TUint32)_E32Startup - Get32(h + KHdrEntry);
+                    info[2] = Get32(h + KHdrCodeBase);
+                    info[3] = (TUint32)__ngage_data_start;
+                    info[4] = Get32(h + KHdrDataBase);
+                    NglEmulatorStart(info);
+                    }
+                else
+                    RDebug::Print(_L("ngage-emu: cannot read debug image header (%d)"), r);
+                }
+            else
+                RDebug::Print(_L("ngage-emu: cannot open debug image (%d)"), r);
+            }
+        }
+    fs.Close();
+    }
 
 extern "C" void *__ngage_debugstub_start(void *aContinue)
     {
+    NotifyEmulator();
     RChunk box;
     if (box.OpenGlobal(KNlDbgChunk, EFalse) != KErrNone)
         return NULL;                              // no agent: run normally

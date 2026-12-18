@@ -23,6 +23,14 @@
         "out\\build\\ngage-debug\\HelloWorld.app"
       ],
       "debugType": "native"
+    },
+    {
+      "type": "default",
+      "project": "ngage-emu.exe",
+      "name": "Run HelloWorld.app on emulator",
+      "currentDir": "${workspaceRoot}",
+      "args": ["run", "--app", "out\\build\\ngage-debug\\HelloWorld.app", "--recognizer", "..\\..\\lib\\ngagelink\\ngagelink.mdl"],
+      "noDebug": true
     }
   ]
 }

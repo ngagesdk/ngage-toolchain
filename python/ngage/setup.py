@@ -158,7 +158,7 @@ class _CountingReader:
 
 # Windows source checkout without a full LLVM: the release archive CI bundles.
 # The official LLVM installer (and winget) lacks llvm-mc, so it cannot be used.
-WINDOWS_LLVM_VERSION = "18.1.8"
+WINDOWS_LLVM_VERSION = "23.1.7"
 WINDOWS_LLVM_URL = ("https://github.com/llvm/llvm-project/releases/download/llvmorg-{v}/"
                     "clang+llvm-{v}-x86_64-pc-windows-msvc.tar.xz").format(v=WINDOWS_LLVM_VERSION)
 # what the release package keeps of it (tools/make_release.py), plus llvm-dwarfdump for the tests
@@ -169,7 +169,9 @@ WINDOWS_LLVM_KEEP = ("clang", "clang++", "ld.lld", "lld", "llvm-mc", "llvm-ar", 
 def fetch_llvm_windows(dest):
     """Download LLVM for Windows into <dest> (bin/ tools, clang headers, license); about 1 GB once."""
     import tarfile
-    tmp = tempfile.mkdtemp(prefix="ngage-llvm-")
+    parent = os.path.dirname(dest)
+    os.makedirs(parent, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="ngage-llvm-", dir=parent)
     try:
         archive = os.path.join(tmp, "llvm.tar.xz")
         download(WINDOWS_LLVM_URL, archive)
@@ -190,11 +192,43 @@ def fetch_llvm_windows(dest):
                 else:
                     tf.extract(m, stage)
         p.finish()
+        missing = [t for t in WINDOWS_LLVM_KEEP if not os.path.isfile(os.path.join(stage, "bin", t + ".exe"))]
+        if missing or not os.path.isdir(os.path.join(stage, "lib", "clang", WINDOWS_LLVM_VERSION.split(".")[0], "include")):
+            raise OSError("LLVM archive is incomplete: " + ", ".join(missing or ["Clang headers"]))
+        output = subprocess.check_output([os.path.join(stage, "bin", "clang.exe"), "--version"], text=True)
+        if not re.search(r"\bclang version " + re.escape(WINDOWS_LLVM_VERSION) + r"\b", output):
+            raise OSError("LLVM archive contains an unexpected clang version")
+        backup = None
         if os.path.exists(dest):
-            shutil.rmtree(dest)
-        shutil.move(stage, dest)
+            backup = tempfile.mkdtemp(prefix="llvm-backup-", dir=parent)
+            os.rename(dest, os.path.join(backup, "llvm"))
+        try:
+            os.rename(stage, dest)
+        except OSError:
+            if backup:
+                os.rename(os.path.join(backup, "llvm"), dest)
+            raise
+        if backup:
+            print("  previous LLVM preserved in", os.path.join(backup, "llvm"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def managed_windows_llvm_outdated(cfg, data, offline):
+    """Only upgrade the default SDK LLVM, never an explicitly selected toolchain."""
+    if offline or os.environ.get("NGAGE_LLVM_BIN") or data.get("llvm_bin"):
+        return False
+    managed = os.path.join(ROOT, "llvm", "bin")
+    if not cfg.llvm_bin or os.path.normcase(os.path.abspath(cfg.llvm_bin)) != os.path.normcase(managed):
+        return False
+    clang = os.path.join(managed, "clang.exe")
+    if not os.path.isfile(clang):
+        return False
+    output = subprocess.check_output([clang, "--version"], text=True)
+    match = re.search(r"\bclang version (\d+)\.(\d+)\.(\d+)\b", output)
+    if not match:
+        raise OSError("cannot determine bundled clang version: " + clang)
+    return tuple(map(int, match.groups())) < tuple(map(int, WINDOWS_LLVM_VERSION.split(".")))
 
 
 def fetch_github_zip(repo, branch, dest):
@@ -456,8 +490,20 @@ def fetch_gdb(verbose=False):
             b = rel.split("/")
             return (rel.startswith("bin/arm-none-eabi-gdb") or
                     (b[0] == "bin" and rel.lower().endswith(".dll")) or
-                    rel.startswith("share/gdb/") or b[0] in ("lib", "libexec") and "gcc" not in rel and
-                    "/arm-none-eabi/" not in rel and not rel.startswith("libexec/gcc"))
+                    rel.startswith("share/gdb/") or
+                    (b[0] == "libexec" and not rel.startswith("libexec/gcc/")))
+
+        def safe_link(m, rel):
+            # links that point outside the unpacked tree (lib/bfd-plugins -> ../../libexec/gcc/...,
+            # which is not unpacked) are left out: gdb does not need them
+            t = m.linkname
+            if m.islnk():
+                t = t.split("/", 1)[1] if "/" in t else t
+                return not t.startswith(("/", "../")) and wanted(t, everything)
+            if t.startswith("/"):
+                return False
+            target = os.path.normpath(os.path.join(os.path.dirname(rel), t)).replace(os.sep, "/")
+            return not target.startswith("../") and target != ".." and wanted(target, everything)
 
         for everything in (False, True):
             stage = os.path.join(tmp, "gdb")
@@ -481,11 +527,19 @@ def fetch_gdb(verbose=False):
                         rel = m.name.split("/", 1)[1] if "/" in m.name else ""
                         if not rel or m.isdir() or not wanted(rel, everything):
                             continue
+                        if (m.issym() or m.islnk()) and not safe_link(m, rel):
+                            continue
                         m.name = rel
-                        if hasattr(tarfile, "data_filter"):
-                            tf.extract(m, stage, filter="data")
-                        else:
-                            tf.extract(m, stage)
+                        if m.islnk():
+                            m.linkname = m.linkname.split("/", 1)[1]
+                        try:
+                            if hasattr(tarfile, "data_filter"):
+                                tf.extract(m, stage, filter="data")
+                            else:
+                                tf.extract(m, stage)
+                        except tarfile.TarError as e:      # anything else the filter refuses
+                            if verbose:
+                                print("      skipped %s (%s)" % (rel, e))
             for f in glob.glob(os.path.join(stage, "bin", "arm-none-eabi-gdb*")):
                 os.chmod(f, 0o755)
             if _gdb_works(os.path.join(stage, "bin", "arm-none-eabi-gdb" + EXE)):
@@ -533,6 +587,122 @@ def build_ngage_link_agent(cfg, verbose=False):
     return True
 
 
+def _emulator_build_env():
+    env = os.environ.copy()
+    if os.name != "nt" or env.get("VSCMD_VER"):
+        return env
+    vswhere = os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft Visual Studio", "Installer", "vswhere.exe")
+    if not os.path.isfile(vswhere):
+        raise OSError("Visual Studio C++ Build Tools not found (vswhere.exe is missing)")
+    path = subprocess.check_output([vswhere, "-latest", "-prerelease", "-products", "*", "-requires",
+                                    "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                                    "-property", "installationPath"], text=True).strip()
+    vcvars = os.path.join(path, "VC", "Auxiliary", "Build", "vcvars64.bat")
+    if not path or not os.path.isfile(vcvars):
+        raise OSError("Visual Studio C++ Build Tools not found; install the Desktop C++ workload")
+    cmd = '"%s" /d /s /c "call "%s" >nul && set"' % (env.get("COMSPEC", "cmd.exe"), vcvars)
+    output = subprocess.check_output(cmd, text=True, errors="replace")
+    for line in output.splitlines():
+        if "=" in line and not line.startswith("="):
+            key, value = line.split("=", 1)
+            env[key.upper()] = value
+    return env
+
+
+def build_ngage_emu(source=None, offline=False, verbose=False):
+    """Build the native emulator and install it beside the other SDK tools."""
+    cmake = shutil.which("cmake")
+    if not cmake:
+        print("ngage-setup: error: ngage-emu needs CMake", file=sys.stderr)
+        return False
+    supplied = source is not None
+    source = os.path.abspath(source) if supplied else os.path.join(ROOT, "build", "ngage-emu-checkout")
+    if not supplied and not offline:
+        git = shutil.which("git")
+        if not git:
+            print("ngage-setup: error: git is required to fetch and update ngage-emu", file=sys.stderr)
+            return False
+        try:
+            if not os.path.exists(source):
+                os.makedirs(os.path.dirname(source), exist_ok=True)
+                sh([git, "clone", "--depth", "1", "--branch", "main",
+                    "https://github.com/ngagesdk/ngage-emu.git", source], verbose)
+            else:
+                if not os.path.isdir(os.path.join(source, ".git")):
+                    print("ngage-setup: error: managed emulator source is not a git checkout: %s" % source,
+                          file=sys.stderr)
+                    return False
+                dirty = subprocess.check_output([git, "-C", source, "status", "--porcelain"])
+                if dirty:
+                    print("ngage-setup: error: emulator checkout has local changes; update it manually: %s" % source,
+                          file=sys.stderr)
+                    return False
+                sh([git, "-C", source, "pull", "--ff-only"], verbose)
+        except (OSError, subprocess.SubprocessError) as e:
+            print("ngage-setup: error: cannot update ngage-emu source (%s)" % e, file=sys.stderr)
+            return False
+    if not os.path.isfile(os.path.join(source, "CMakeLists.txt")):
+        print("ngage-setup: error: ngage-emu source not found at %s" % source, file=sys.stderr)
+        return False
+    import hashlib
+    try:
+        env = _emulator_build_env()
+        if not shutil.which("ninja", path=env.get("PATH")):
+            raise OSError("ngage-emu needs Ninja on PATH")
+        cfg = Config()
+        cc = shutil.which(cfg.tool("clang"), path=env.get("PATH"))
+        cxx = shutil.which(cfg.tool("clang++"), path=env.get("PATH"))
+        if not cc or not cxx:
+            raise OSError("ngage-emu needs the configured LLVM clang and clang++")
+        if os.name == "nt":
+            clang_cl = os.path.join(os.path.dirname(cc), "clang-cl.exe")
+            if not os.path.exists(clang_cl):
+                try:
+                    os.link(cc, clang_cl)
+                except FileExistsError:
+                    pass
+                except OSError:
+                    try:
+                        with open(cc, "rb") as src, open(clang_cl, "xb") as dst:
+                            shutil.copyfileobj(src, dst)
+                    except FileExistsError:
+                        pass
+            clang_version = subprocess.check_output([cc, "--version"])
+            cl_version = subprocess.check_output([clang_cl, "--version"])
+            if clang_version != cl_version:
+                raise OSError("configured clang-cl does not match clang: " + clang_cl)
+            cc = cxx = clang_cl
+        env["PATH"] = os.path.dirname(cc) + os.pathsep + os.path.dirname(cxx) + os.pathsep + env.get("PATH", "")
+        compiler_version = subprocess.check_output([cc, "--version"], env=env)
+        identity = (os.path.normcase(source) + "|" + cc + "|" + cxx).encode("utf-8") + compiler_version
+        key = hashlib.sha256(identity).hexdigest()[:12]
+        build = os.path.join(ROOT, "build", "ngage-emu-ninja-" + key)
+        configure = [cmake, "-G", "Ninja", "-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
+                     "-DCMAKE_C_COMPILER=" + os.path.basename(cc),
+                     "-DCMAKE_CXX_COMPILER=" + os.path.basename(cxx),
+                     "-DFETCHCONTENT_FULLY_DISCONNECTED=" + ("ON" if offline else "OFF")]
+        sh(configure, verbose, env=env)
+        sh([cmake, "--build", build, "--config", "Release", "--target", "ngage-emu"], verbose, env=env)
+        exe = os.path.join(build, "ngage-emu" + EXE)
+        helptext = subprocess.run([exe, "run", "--help"], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, timeout=30).stdout
+        if any(option not in helptext for option in (b"--app", b"--gdb-wait", b"--gdb-app")):
+            print("ngage-setup: error: ngage-emu source lacks application debugging support; update it", file=sys.stderr)
+            return False
+        os.makedirs(os.path.join(ROOT, "bin"), exist_ok=True)
+        try:
+            shutil.copy2(exe, os.path.join(ROOT, "bin", "ngage-emu" + EXE))
+        except PermissionError as e:
+            print("ngage-setup: error: cannot install ngage-emu (%s); close any running emulator "
+                  "and check write permissions" % e, file=sys.stderr)
+            return False
+    except (OSError, subprocess.SubprocessError) as e:
+        print("ngage-setup: error: cannot build ngage-emu (%s)" % e, file=sys.stderr)
+        return False
+    print("      built bin/ngage-emu%s" % EXE)
+    return True
+
+
 def install_sdk_windows_backend(cfg):
     """Windows: use the SDK's own GCC 2.9x cc1/cc1plus (Cygwin build) and Win32 tools when nothing was built."""
     if os.name != "nt" or not cfg.sdk:
@@ -572,6 +742,9 @@ def main(argv=None):
     ap.add_argument("--runtime-only", action="store_true")
     ap.add_argument("--ngage-link-only", action="store_true",
                     help="only (re)build ngage-link: bin/ngage-link and the phone agent lib/ngagelink/ngagelink.sis")
+    ap.add_argument("--refresh-tools", action="store_true", help="refresh ngage-link and ngage-emu only")
+    ap.add_argument("--ngage-emu-source", metavar="DIR", help="build ngage-emu from this source checkout")
+    ap.add_argument("--no-emu", action="store_true", help="do not build ngage-emu")
     ap.add_argument("--offline", action="store_true", help="never download anything")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -600,27 +773,39 @@ def main(argv=None):
         json.dump(data, open(cfgp, "w"), indent=1)
     cfg = Config()
     missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
-    if missing and os.name == "nt" and not a.offline and not a.llvm_bin:
-        print("[0/7] LLVM %s (no full LLVM found; about 1 GB, downloaded once)" % WINDOWS_LLVM_VERSION)
-        fetch_llvm_windows(os.path.join(ROOT, "llvm"))
-        if data.pop("llvm_bin", None):
-            json.dump(data, open(cfgp, "w"), indent=1)
-        cfg = Config()
-        missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
+    try:
+        update = os.name == "nt" and managed_windows_llvm_outdated(cfg, data, a.offline)
+        selected = data.get("llvm_bin") or os.environ.get("NGAGE_LLVM_BIN")
+        if os.name == "nt" and not a.offline and not selected and (missing or update):
+            print("[0/8] LLVM %s (%s; about 1 GB)" %
+                  (WINDOWS_LLVM_VERSION, "updating bundled LLVM" if update else "no full LLVM found"))
+            fetch_llvm_windows(os.path.join(ROOT, "llvm"))
+            cfg = Config()
+            missing = [t for t in LLVM_TOOLS if not os.path.isabs(cfg.tool(t)) and not shutil.which(cfg.tool(t))]
+    except (OSError, subprocess.SubprocessError) as e:
+        print("ngage-setup: error: cannot install LLVM (%s)" % e, file=sys.stderr)
+        return 1
     if missing:
         print("ngage-setup: LLVM tools not found: %s\n"
               "  Install a full LLVM (Debian/Ubuntu: apt install clang lld llvm) or pass --llvm-bin DIR.\n"
               "  On Windows, run without --offline to download it."
               % ", ".join(missing), file=sys.stderr)
         return 1
-    if a.ngage_link_only:
+    if a.ngage_link_only or a.refresh_tools:
         build_runtime(cfg, a.verbose)        # crt0 and the linker script carry the debug stub hook
-        print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
+        print("ngage-link (Bluetooth deploy tool and phone agent)")
         ok = build_ngage_link(cfg, a.verbose)
         if ok and not a.offline:
             fetch_gdb(a.verbose)
-        return 0 if build_ngage_link_agent(cfg, a.verbose) and ok else 1
-    print("[1/7] runtime libraries")
+        agent_ok = build_ngage_link_agent(cfg, a.verbose)
+        if not ok or not agent_ok:
+            return 1
+        if a.refresh_tools and not a.no_emu:
+            print("ngage-emu")
+            if not build_ngage_emu(a.ngage_emu_source, a.offline, a.verbose):
+                return 1
+        return 0
+    print("[1/8] runtime libraries")
     build_windows_launchers(cfg, a.verbose)
     build_runtime(cfg, a.verbose)
     if a.runtime_only:
@@ -629,19 +814,19 @@ def main(argv=None):
         if a.offline:
             print("ngage-setup: SDK missing and --offline given", file=sys.stderr)
             return 1
-        print("[2/7] fetching the N-Gage SDK (github.com/ngagesdk/sdk)")
+        print("[2/8] fetching the N-Gage SDK (github.com/ngagesdk/sdk)")
         fetch_github_zip("ngagesdk/sdk", "main", os.path.join(ROOT, "sdk", "sdk"))
         cfg = Config()
     else:
-        print("[2/7] SDK: %s" % cfg.sdk)
+        print("[2/8] SDK: %s" % cfg.sdk)
     tools_dir = os.path.join(ROOT, "sdk", "tools")
     if not os.path.isdir(tools_dir) and not a.offline:
-        print("[3/7] fetching SDK tools (github.com/ngagesdk/tools)")
+        print("[3/8] fetching SDK tools (github.com/ngagesdk/tools)")
         fetch_github_zip("ngagesdk/tools", "main", tools_dir)
         build_sdk_tools(tools_dir, a.verbose)
     else:
-        print("[3/7] SDK tools: %s" % (tools_dir if os.path.isdir(tools_dir) else "not installed"))
-    print("[4/7] import libraries and static libraries")
+        print("[3/8] SDK tools: %s" % (tools_dir if os.path.isdir(tools_dir) else "not installed"))
+    print("[4/8] import libraries and static libraries")
     from . import implib
     args = ["--sdk-lib", cfg.sdk_lib, "--out", cfg.implib_dir, "--vfsoverlay", cfg.vfs]
     for d in cfg.sdk_include:
@@ -650,7 +835,7 @@ def main(argv=None):
         args += ["--llvm-bin", cfg.llvm_bin]
     implib.main(args)
     convert_static_libs(cfg, a.verbose)
-    print("[5/7] GCC2 backend and legacy tools")
+    print("[5/8] GCC2 backend and legacy tools")
     tools_out = os.path.join(ROOT, "libexec", "tools")
     if not a.legacy_sources and not a.with_gcc2 and not a.offline and os.name != "nt":
         # Windows uses the SDK's own compiler and tool binaries (install_sdk_windows_backend);
@@ -678,17 +863,21 @@ def main(argv=None):
     print("      GCC2 backend: %s" % ("installed" if os.path.exists(Config().gcc2_cc1plus) else
                                        "missing (C++ needs it by default; see docs/LEGACY-SOURCES.md)"))
     if a.with_extras or (not a.no_extras and not a.offline and not Config().extras):
-        print("[6/7] building SDL3 and SDL3_mixer")
+        print("[6/8] building SDL3 and SDL3_mixer")
         sh([sys.executable, os.path.join(ROOT, "tools", "build_extras.py")], a.verbose)
     else:
-        print("[6/7] extras: %s" % ("present" if Config().extras else "not built (--no-extras / --offline)"))
-    print("[7/7] ngage-link (Bluetooth deploy tool and phone agent)")
+        print("[6/8] extras: %s" % ("present" if Config().extras else "not built (--no-extras / --offline)"))
+    print("[7/8] ngage-link (Bluetooth deploy tool and phone agent)")
     link_ok = build_ngage_link(Config(), a.verbose)
     if link_ok and not a.offline:
         fetch_gdb(a.verbose)
-    build_ngage_link_agent(Config(), a.verbose)
-    if not link_ok:
+    agent_ok = build_ngage_link_agent(Config(), a.verbose)
+    if not link_ok or not agent_ok:
         return 1
+    if not a.no_emu:
+        print("[8/8] ngage-emu")
+        if not build_ngage_emu(a.ngage_emu_source, a.offline, a.verbose):
+            return 1
     print("ngage-setup: done.  CMake toolchain file: %s" % os.path.join(ROOT, "cmake", "ngage-toolchain.cmake"))
     return 0
 

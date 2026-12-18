@@ -505,8 +505,9 @@ def example_projects():
         assert code["preLaunchTask"] in tasks, (p, tasks)
         # programs (.exe) are debugged with F5 too: gdb on the ELF, ngage-link debug as the gdb server
         if target.endswith(".exe"):
-            dbgs = [c for c in vs + vsc if c["type"] == "cppdbg" and "debugServerArgs" in c]
-            assert len(dbgs) == 2, p
+            dbgs = [c for c in vs + vsc if c["type"] == "cppdbg" and "Bluetooth" in c["name"] and
+                    c.get("debugServerArgs", "").startswith("debug ")]
+            assert len(dbgs) == 2, p   # phone, Visual Studio and VS Code
             for dbg in dbgs:
                 assert dbg["program"].replace("\\", "/").endswith("/" + target + ".elf"), (p, dbg)
                 assert dbg["debugServerArgs"].replace("\\", "/").endswith("/" + target), (p, dbg)
@@ -523,8 +524,146 @@ def example_projects():
             assert target in outs, (p, target, outs)
             for f in outs:
                 assert e32image.verify(open(os.path.join(td, f), "rb").read()) == [], (p, f)
+            if p == "celeste":
+                for name in ("frame.bmp", "gfx.bmp", "font.bmp", "snd0.wav"):
+                    assert os.path.isfile(os.path.join(td, "emulator-card", "system", "programs", "data", name)), name
         built.append(p)
     return "built %s%s" % (", ".join(built), "; skipped (no SDL3): " + ", ".join(skipped) if skipped else "")
+
+
+@test
+def windows_llvm_update():
+    """Upgrade only an older managed LLVM and preserve it if installation fails."""
+    import io
+    import tarfile
+    from types import SimpleNamespace
+    from unittest import mock
+    from ngage import setup
+    with tempfile.TemporaryDirectory() as root:
+        dest = os.path.join(root, "llvm")
+        bindir = os.path.join(dest, "bin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "clang.exe"), "wb") as f:
+            f.write(b"old")
+        cfg = SimpleNamespace(llvm_bin=bindir)
+        with mock.patch.object(setup, "ROOT", root), mock.patch.dict(os.environ, {"NGAGE_LLVM_BIN": ""}), \
+             mock.patch.object(setup.subprocess, "check_output", return_value="clang version 18.1.8") as version:
+            assert setup.managed_windows_llvm_outdated(cfg, {}, False)
+            assert not setup.managed_windows_llvm_outdated(cfg, {}, True)
+            assert not setup.managed_windows_llvm_outdated(cfg, {"llvm_bin": bindir}, False)
+            with mock.patch.dict(os.environ, {"NGAGE_LLVM_BIN": bindir}):
+                assert not setup.managed_windows_llvm_outdated(cfg, {}, False)
+            version.return_value = "clang version 24.0.0"
+            assert not setup.managed_windows_llvm_outdated(cfg, {}, False)
+
+        def download(url, archive):
+            with tarfile.open(archive, "w:xz") as tf:
+                for name in setup.WINDOWS_LLVM_KEEP:
+                    info = tarfile.TarInfo("llvm/bin/" + name + ".exe")
+                    info.size = 3
+                    tf.addfile(info, io.BytesIO(b"new"))
+                info = tarfile.TarInfo("llvm/lib/clang/23/include/stddef.h")
+                info.size = 3
+                tf.addfile(info, io.BytesIO(b"new"))
+
+        with mock.patch.object(setup, "download", side_effect=download), \
+             mock.patch.object(setup.subprocess, "check_output", return_value="clang version 23.1.7"):
+            real_rename = os.rename
+            def fail_install(src, dst):
+                if dst == dest and os.path.basename(os.path.dirname(src)).startswith("ngage-llvm-"):
+                    raise OSError("install failed")
+                real_rename(src, dst)
+            with mock.patch.object(setup.os, "rename", side_effect=fail_install):
+                try:
+                    setup.fetch_llvm_windows(dest)
+                except OSError:
+                    pass
+                else:
+                    raise AssertionError("failed install should raise")
+            with open(os.path.join(bindir, "clang.exe"), "rb") as f:
+                assert f.read() == b"old"
+            setup.fetch_llvm_windows(dest)
+            with open(os.path.join(bindir, "clang.exe"), "rb") as f:
+                assert f.read() == b"new"
+            backups = [p for p in os.listdir(root) if p.startswith("llvm-backup-") and
+                       os.path.isfile(os.path.join(root, p, "llvm", "bin", "clang.exe"))]
+            assert len(backups) == 1, backups
+
+
+@test
+def emulator_setup_update():
+    """Refresh managed emulator sources without overwriting local changes."""
+    import io
+    from unittest import mock
+    from ngage import setup
+    with tempfile.TemporaryDirectory() as root:
+        source = os.path.join(root, "build", "ngage-emu-checkout")
+        os.makedirs(os.path.join(source, ".git"))
+        with open(os.path.join(source, "CMakeLists.txt"), "w") as f:
+            f.write("project(ngage-emu)\n")
+        with mock.patch.object(setup, "ROOT", root), \
+             mock.patch.object(setup.shutil, "which", side_effect=lambda name, **kw: name), \
+             mock.patch.object(setup, "_emulator_build_env", return_value={"PATH": ""}), \
+             mock.patch.object(setup.os.path, "exists", side_effect=lambda path: path == source or
+                               path.endswith("clang-cl.exe")), \
+             mock.patch.object(setup.subprocess, "check_output", return_value=b"") as check, \
+             mock.patch.object(setup.subprocess, "run") as probe, \
+             mock.patch.object(setup.shutil, "copy2") as copy, \
+             mock.patch.object(setup, "sh") as sh:
+            probe.return_value.stdout = b"--app --gdb-wait --gdb-app"
+            assert setup.build_ngage_emu()
+            assert any(call.args[0][-2:] == ["pull", "--ff-only"] for call in sh.call_args_list)
+            configure = next(call.args[0] for call in sh.call_args_list if "-G" in call.args[0])
+            assert any(arg.lower().startswith("-dcmake_c_compiler=clang") for arg in configure)
+            expected_cxx = "clang-cl" if os.name == "nt" else "clang++"
+            assert any(arg.lower().startswith("-dcmake_cxx_compiler=" + expected_cxx) for arg in configure)
+            assert copy.call_count == 1
+            copy.side_effect = PermissionError("locked")
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as errors:
+                assert not setup.build_ngage_emu(source, offline=True)
+                assert "close any running emulator" in errors.getvalue()
+            copy.side_effect = None
+            check.return_value = b" M src/frontend/main.c\n"
+            sh.reset_mock()
+            copy.reset_mock()
+            assert not setup.build_ngage_emu()
+            assert not sh.called and not copy.called
+            check.reset_mock()
+            sh.reset_mock()
+            assert setup.build_ngage_emu(source, offline=True)
+            assert not any("status" in call.args[0] for call in check.call_args_list)
+            assert not any("pull" in call.args[0] for call in sh.call_args_list)
+            assert "-DFETCHCONTENT_FULLY_DISCONNECTED=ON" in sh.call_args_list[0].args[0]
+
+
+@test
+def emulator_launch_configs():
+    """Examples launch the staged application through the SDK emulator."""
+    targets = {"celeste": "celeste.exe", "fixed-console": "fixedconsole.exe", "helloworld": "HelloWorld.app",
+               "minimal": "minimal.exe", "template": "template.exe", "triangle": "triangle.exe"}
+    for project, target in targets.items():
+        src = os.path.join(ROOT, "projects", project)
+        for file in ("launch.vs.json", os.path.join(".vscode", "launch.json")):
+            configs = json.load(open(os.path.join(src, file)))["configurations"]
+            runs = [c for c in configs if c["name"] == "Run %s on emulator" % target]
+            assert len(runs) == 1, (project, file)
+            args = runs[0]["args"]
+            assert args[0] == "run" and args[1] == "--app" and args[2].endswith(target), (project, file)
+            assert "--recognizer" in args and args[args.index("--recognizer") + 1].endswith("ngagelink.mdl")
+            if project == "celeste":
+                assert args[-1].endswith("emulator-card"), (project, file)
+            if target.endswith(".exe"):
+                debugs = [c for c in configs if c["name"] == "Debug %s on emulator (whole phone)" % target]
+                assert len(debugs) == 1, (project, file)
+                dbg = debugs[0]
+                assert dbg["miDebuggerServerAddress"] == "localhost:2345"
+                assert "ngage-emu" in dbg["debugServerPath"]
+                assert "--gdb-app" in dbg["debugServerArgs"] and "--app" in dbg["debugServerArgs"]
+                assert dbg["serverStarted"] == "gdb: application ready"
+                assert target in dbg["debugServerArgs"] and "--recognizer" in dbg["debugServerArgs"]
+                if project == "celeste":
+                    assert "emulator-card" in dbg["debugServerArgs"]
+                assert dbg["launchCompleteCommand"] == "exec-continue"
 
 
 @test
