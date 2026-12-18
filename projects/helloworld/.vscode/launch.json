@@ -1,0 +1,41 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "HelloWorld.app on N-Gage (Bluetooth)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-link.exe",
+      "args": [
+        "run",
+        "${workspaceFolder}/out/build/ngage-debug/HelloWorld.app"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      },
+      "osx": {
+        "type": "cppdbg",
+        "program": "${workspaceFolder}/../../bin/ngage-link",
+        "MIMode": "gdb",
+        "externalConsole": false
+      }
+    },
+    {
+      "name": "Run HelloWorld.app on emulator",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/../../bin/ngage-emu.exe",
+      "args": ["run", "--app", "${workspaceFolder}/out/build/ngage-debug/HelloWorld.app", "--recognizer", "${workspaceFolder}/../../lib/ngagelink/ngagelink.mdl"],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "N-Gage: build",
+      "linux": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"},
+      "osx": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"}
+    }
+  ]
+}

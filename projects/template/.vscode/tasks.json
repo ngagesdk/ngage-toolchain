@@ -1,0 +1,79 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "N-Gage: configure",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "ngage-debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "N-Gage: build",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "ngage-debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "N-Gage: configure",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "N-Gage: run template.exe on the phone",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "out/build/ngage-debug",
+        "--target",
+        "template-run"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "N-Gage: configure",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "N-Gage: deploy template.exe to the phone",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "out/build/ngage-debug",
+        "--target",
+        "template-deploy"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "N-Gage: configure",
+      "problemMatcher": [
+        "$gcc"
+      ]
+    }
+  ]
+}

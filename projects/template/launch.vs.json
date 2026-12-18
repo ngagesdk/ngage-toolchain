@@ -1,0 +1,81 @@
+{
+  "version": "0.2.1",
+  "defaults": {},
+  "configurations": [
+    {
+      "type": "cppdbg",
+      "name": "Debug template.exe on N-Gage (Bluetooth)",
+      "project": "ngage-link.exe",
+      "cwd": "${workspaceRoot}",
+      "program": "${workspaceRoot}\\out\\build\\ngage-debug\\template.exe.elf",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceRoot}\\ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceRoot}\\ngage-link.exe",
+      "debugServerArgs": "debug ${workspaceRoot}\\out\\build\\ngage-debug\\template.exe",
+      "serverStarted": "listening on port 2345",
+      "serverLaunchTimeout": 180000,
+      "filterStdout": true,
+      "filterStderr": true,
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ]
+    },
+    {
+      "type": "default",
+      "project": "ngage-link.exe",
+      "name": "template.exe on N-Gage (Bluetooth)",
+      "args": [
+        "run",
+        "--build",
+        "out\\build\\ngage-debug\\template.exe"
+      ],
+      "debugType": "native"
+    },
+    {
+      "type": "default",
+      "project": "ngage-link.exe",
+      "name": "template.exe deploy to N-Gage (Bluetooth)",
+      "args": [
+        "deploy",
+        "--build",
+        "out\\build\\ngage-debug\\template.exe"
+      ],
+      "debugType": "native"
+    },
+    {
+      "type": "cppdbg",
+      "name": "Debug template.exe on emulator (whole phone)",
+      "project": "ngage-emu.exe",
+      "cwd": "${workspaceRoot}",
+      "program": "${workspaceRoot}\\out\\build\\ngage-debug\\template.exe.elf",
+      "MIMode": "gdb",
+      "miDebuggerPath": "${workspaceRoot}\\ngage-gdb.exe",
+      "miDebuggerServerAddress": "localhost:2345",
+      "debugServerPath": "${workspaceRoot}\\ngage-emu.exe",
+      "debugServerArgs": "run --gdb-app --app \"${workspaceRoot}\\out\\build\\ngage-debug\\template.exe\" --recognizer \"${workspaceRoot}\\..\\..\\lib\\ngagelink\\ngagelink.mdl\"",
+      "serverStarted": "gdb: application ready",
+      "serverLaunchTimeout": 180000,
+      "filterStdout": true,
+      "filterStderr": true,
+      "launchCompleteCommand": "exec-continue",
+      "setupCommands": [
+        {
+          "text": "set remotetimeout 30",
+          "ignoreFailures": true
+        }
+      ]
+    },
+    {
+      "type": "default",
+      "project": "ngage-emu.exe",
+      "name": "Run template.exe on emulator",
+      "currentDir": "${workspaceRoot}",
+      "args": ["run", "--app", "out\\build\\ngage-debug\\template.exe", "--recognizer", "..\\..\\lib\\ngagelink\\ngagelink.mdl"],
+      "noDebug": true
+    }
+  ]
+}
