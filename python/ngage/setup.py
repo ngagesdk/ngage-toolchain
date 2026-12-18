@@ -684,6 +684,7 @@ def build_ngage_emu(source=None, offline=False, verbose=False):
         if sys.platform.startswith("linux"):
             configure.append("-DCMAKE_PROJECT_SDL3_net_INCLUDE=" +
                              os.path.join(ROOT, "cmake", "ngage-emu-sdl3-net.cmake"))
+            configure.append("-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld")
         sh(configure, verbose, env=env)
         sh([cmake, "--build", build, "--config", "Release", "--target", "ngage-emu"], verbose, env=env)
         exe = os.path.join(build, "ngage-emu" + EXE)
