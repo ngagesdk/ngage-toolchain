@@ -617,6 +617,8 @@ def emulator_setup_update():
             assert any(arg.lower().startswith("-dcmake_c_compiler=clang") for arg in configure)
             expected_cxx = "clang-cl" if os.name == "nt" else "clang++"
             assert any(arg.lower().startswith("-dcmake_cxx_compiler=" + expected_cxx) for arg in configure)
+            hook = "-DCMAKE_PROJECT_SDL3_net_INCLUDE=" + os.path.join(root, "cmake", "ngage-emu-sdl3-net.cmake")
+            assert (hook in configure) == sys.platform.startswith("linux")
             assert copy.call_count == 1
             copy.side_effect = PermissionError("locked")
             with mock.patch("sys.stderr", new_callable=io.StringIO) as errors:
@@ -634,6 +636,34 @@ def emulator_setup_update():
             assert not any("status" in call.args[0] for call in check.call_args_list)
             assert not any("pull" in call.args[0] for call in sh.call_args_list)
             assert "-DFETCHCONTENT_FULLY_DISCONNECTED=ON" in sh.call_args_list[0].args[0]
+
+
+@test
+def emulator_sdl_net_linux_features():
+    """The SDL3_net hook exposes networking APIs without affecting its parent project."""
+    if not sys.platform.startswith("linux") or not (shutil.which("cmake") and shutil.which("ninja")):
+        return "skipped (Linux, cmake and ninja required)"
+    with tempfile.TemporaryDirectory() as td:
+        source = os.path.join(td, "source")
+        child = os.path.join(source, "net")
+        os.makedirs(child)
+        with open(os.path.join(source, "CMakeLists.txt"), "w") as f:
+            f.write("cmake_minimum_required(VERSION 3.19)\nproject(probe C)\n"
+                    "set(CMAKE_C_STANDARD 99)\nset(CMAKE_C_EXTENSIONS OFF)\n"
+                    "add_subdirectory(net)\nadd_library(parent OBJECT parent.c)\n")
+        with open(os.path.join(source, "parent.c"), "w") as f:
+            f.write("#ifdef _DEFAULT_SOURCE\n#error feature macro leaked\n#endif\nint parent;\n")
+        with open(os.path.join(child, "CMakeLists.txt"), "w") as f:
+            f.write("project(SDL3_net C)\nadd_library(net OBJECT net.c)\n")
+        with open(os.path.join(child, "net.c"), "w") as f:
+            f.write("#include <sys/types.h>\n#include <sys/socket.h>\n#include <netdb.h>\n"
+                    "int probe(void) { struct addrinfo hints = {0}; struct addrinfo *res = 0; "
+                    "int rc = getaddrinfo(\"localhost\", 0, &hints, &res); "
+                    "if (res) freeaddrinfo(res); return rc == EAI_SYSTEM; }\n")
+        build = os.path.join(td, "build")
+        hook = os.path.join(ROOT, "cmake", "ngage-emu-sdl3-net.cmake")
+        run(["cmake", "-G", "Ninja", "-S", source, "-B", build, "-DCMAKE_PROJECT_SDL3_net_INCLUDE=" + hook])
+        run(["cmake", "--build", build])
 
 
 @test
