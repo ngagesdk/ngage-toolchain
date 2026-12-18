@@ -6,6 +6,7 @@
       "type": "default",
       "project": "ngage-link.exe",
       "name": "HelloWorld.app on N-Gage (Bluetooth)",
+      "currentDir": "${workspaceRoot}",
       "args": [
         "run",
         "--build",
@@ -17,6 +18,7 @@
       "type": "default",
       "project": "ngage-link.exe",
       "name": "HelloWorld.app deploy to N-Gage (Bluetooth)",
+      "currentDir": "${workspaceRoot}",
       "args": [
         "deploy",
         "--build",
