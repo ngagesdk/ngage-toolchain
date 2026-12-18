@@ -28,6 +28,7 @@
       "type": "default",
       "project": "ngage-link.exe",
       "name": "celeste.exe on N-Gage (Bluetooth)",
+      "currentDir": "${workspaceRoot}",
       "args": [
         "run",
         "--build",
@@ -39,6 +40,7 @@
       "type": "default",
       "project": "ngage-link.exe",
       "name": "celeste.exe deploy to N-Gage (Bluetooth)",
+      "currentDir": "${workspaceRoot}",
       "args": [
         "deploy",
         "--build",
