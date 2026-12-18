@@ -76,7 +76,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 			return SDL_APP_SUCCESS;
 		}
 
-		else if (event->key.key == SDLK_HASH);
+		else if (event->key.key == SDLK_HASH)
 		{
 			SDL_RenderClear(renderer);
 		}
