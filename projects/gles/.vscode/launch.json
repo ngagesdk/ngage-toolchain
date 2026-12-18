@@ -58,7 +58,7 @@
       }
     },
     {
-      "name": "Debug gles.exe on emulator",
+      "name": "Debug gles.exe on emulator (whole phone)",
       "type": "cppdbg",
       "request": "launch",
       "program": "${workspaceFolder}/out/build/ngage-debug/gles.exe.elf",
@@ -66,12 +66,13 @@
       "MIMode": "gdb",
       "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb.exe",
       "miDebuggerServerAddress": "localhost:2345",
-      "debugServerPath": "${workspaceFolder}/../../bin/ngage-link.exe",
-      "debugServerArgs": "debug --emulator ${workspaceFolder}/out/build/ngage-debug/gles.exe",
-      "serverStarted": "listening on port 2345",
+      "debugServerPath": "${workspaceFolder}/../../bin/ngage-emu.exe",
+      "debugServerArgs": "run --gdb-app --app \"${workspaceFolder}/out/build/ngage-debug/gles.exe\" --recognizer \"${workspaceFolder}/../../lib/ngagelink/ngagelink.mdl\" \"${workspaceFolder}/out/build/ngage-debug/emulator-card\"",
+      "serverStarted": "gdb: application ready",
       "serverLaunchTimeout": 180000,
       "filterStdout": true,
       "filterStderr": true,
+      "launchCompleteCommand": "exec-continue",
       "preLaunchTask": "N-Gage: build",
       "setupCommands": [
         {
@@ -81,38 +82,23 @@
       ],
       "linux": {
         "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
-        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-emu"
       },
       "osx": {
         "miDebuggerPath": "${workspaceFolder}/../../bin/ngage-gdb",
-        "debugServerPath": "${workspaceFolder}/../../bin/ngage-link"
+        "debugServerPath": "${workspaceFolder}/../../bin/ngage-emu"
       }
     },
     {
-      "name": "gles.exe on emulator",
+      "name": "Run gles.exe on emulator",
       "type": "cppvsdbg",
       "request": "launch",
-      "program": "${workspaceFolder}/../../bin/ngage-link.exe",
-      "args": [
-        "run",
-        "--emulator",
-        "${workspaceFolder}/out/build/ngage-debug/gles.exe"
-      ],
+      "program": "${workspaceFolder}/../../bin/ngage-emu.exe",
+      "args": ["run", "--app", "${workspaceFolder}/out/build/ngage-debug/gles.exe", "--recognizer", "${workspaceFolder}/../../lib/ngagelink/ngagelink.mdl", "${workspaceFolder}/out/build/ngage-debug/emulator-card"],
       "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
       "preLaunchTask": "N-Gage: build",
-      "linux": {
-        "type": "cppdbg",
-        "program": "${workspaceFolder}/../../bin/ngage-link",
-        "MIMode": "gdb",
-        "externalConsole": false
-      },
-      "osx": {
-        "type": "cppdbg",
-        "program": "${workspaceFolder}/../../bin/ngage-link",
-        "MIMode": "gdb",
-        "externalConsole": false
-      }
+      "linux": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"},
+      "osx": {"type": "cppdbg", "program": "${workspaceFolder}/../../bin/ngage-emu", "MIMode": "gdb"}
     }
   ]
 }
