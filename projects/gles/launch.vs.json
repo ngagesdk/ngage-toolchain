@@ -58,7 +58,7 @@
       "miDebuggerPath": "${workspaceRoot}\\ngage-gdb.exe",
       "miDebuggerServerAddress": "localhost:2345",
       "debugServerPath": "${workspaceRoot}\\ngage-emu.exe",
-      "debugServerArgs": "run --gdb-app --app \"${workspaceRoot}\\out\\build\\ngage-debug\\gles.exe\" --recognizer \"${workspaceRoot}\\..\\..\\lib\\ngagelink\\ngagelink.mdl\"",
+      "debugServerArgs": "run --gdb-app --app \"${workspaceRoot}\\out\\build\\ngage-debug\\gles.exe\" --recognizer \"${workspaceRoot}\\..\\..\\lib\\ngagelink\\ngagelink.mdl\" \"${workspaceRoot}\\out\\build\\ngage-debug\\emulator-card\"",
       "serverStarted": "gdb: application ready",
       "serverLaunchTimeout": 180000,
       "filterStdout": true,
@@ -76,7 +76,7 @@
       "project": "ngage-emu.exe",
       "name": "Run gles.exe on emulator",
       "currentDir": "${workspaceRoot}",
-      "args": ["run", "--app", "out\\build\\ngage-debug\\gles.exe", "--recognizer", "..\\..\\lib\\ngagelink\\ngagelink.mdl"],
+      "args": ["run", "--app", "out\\build\\ngage-debug\\gles.exe", "--recognizer", "..\\..\\lib\\ngagelink\\ngagelink.mdl", "out\\build\\ngage-debug\\emulator-card"],
       "noDebug": true
     }
   ]

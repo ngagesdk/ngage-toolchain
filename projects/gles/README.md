@@ -31,3 +31,7 @@ Rasteroid 3.1 (`rasteroid/`, see the license there): the build copies
 also creates `gles.sis`, which installs the program to `\System\Apps\gles\`
 and the DLLs to `\System\Libs\`. Without the SIS, copy the DLLs to
 `E:\System\Libs\` yourself, then start `gles.exe` from a file manager.
+
+For the emulator, the build prepares an `emulator-card` containing these DLLs.
+The Visual Studio and VS Code emulator launch entries pass that card to
+`ngage-emu`. Configure and build before launching in Visual Studio.

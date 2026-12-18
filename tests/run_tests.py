@@ -527,6 +527,11 @@ def example_projects():
             if p == "celeste":
                 for name in ("frame.bmp", "gfx.bmp", "font.bmp", "snd0.wav"):
                     assert os.path.isfile(os.path.join(td, "emulator-card", "system", "programs", "data", name)), name
+            if p == "gles":
+                for name in ("libEGL.dll", "libGLES_CM_NoE.dll"):
+                    with open(os.path.join(src, "rasteroid", name), "rb") as original, \
+                         open(os.path.join(td, "emulator-card", "system", "libs", name), "rb") as staged:
+                        assert original.read() == staged.read(), name
         built.append(p)
     return "built %s%s" % (", ".join(built), "; skipped (no SDL3): " + ", ".join(skipped) if skipped else "")
 
@@ -670,18 +675,20 @@ def emulator_sdl_net_linux_features():
 @test
 def emulator_launch_configs():
     """Examples launch the staged application through the SDK emulator."""
-    targets = {"celeste": "celeste.exe", "fixed-console": "fixedconsole.exe", "helloworld": "HelloWorld.app",
-               "minimal": "minimal.exe", "template": "template.exe", "triangle": "triangle.exe"}
+    targets = {"celeste": "celeste.exe", "fixed-console": "fixedconsole.exe", "gles": "gles.exe",
+               "helloworld": "HelloWorld.app", "minimal": "minimal.exe", "template": "template.exe",
+               "triangle": "triangle.exe"}
     for project, target in targets.items():
         src = os.path.join(ROOT, "projects", project)
         for file in ("launch.vs.json", os.path.join(".vscode", "launch.json")):
             configs = json.load(open(os.path.join(src, file)))["configurations"]
             runs = [c for c in configs if c["name"] == "Run %s on emulator" % target]
             assert len(runs) == 1, (project, file)
+            assert "ngage-emu" in runs[0].get("program", runs[0].get("project", "")), (project, file)
             args = runs[0]["args"]
             assert args[0] == "run" and args[1] == "--app" and args[2].endswith(target), (project, file)
             assert "--recognizer" in args and args[args.index("--recognizer") + 1].endswith("ngagelink.mdl")
-            if project == "celeste":
+            if project in ("celeste", "gles"):
                 assert args[-1].endswith("emulator-card"), (project, file)
             if target.endswith(".exe"):
                 debugs = [c for c in configs if c["name"] == "Debug %s on emulator (whole phone)" % target]
@@ -692,7 +699,7 @@ def emulator_launch_configs():
                 assert "--gdb-app" in dbg["debugServerArgs"] and "--app" in dbg["debugServerArgs"]
                 assert dbg["serverStarted"] == "gdb: application ready"
                 assert target in dbg["debugServerArgs"] and "--recognizer" in dbg["debugServerArgs"]
-                if project == "celeste":
+                if project in ("celeste", "gles"):
                     assert "emulator-card" in dbg["debugServerArgs"]
                 assert dbg["launchCompleteCommand"] == "exec-continue"
 

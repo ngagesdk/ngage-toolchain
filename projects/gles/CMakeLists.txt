@@ -37,6 +37,15 @@ foreach(_dll libEGL.dll libGLES_CM_NoE.dll)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GLES_RASTEROID_DIR}/${_dll}" "$<TARGET_FILE_DIR:gles>/${_dll}")
 endforeach()
 
+add_custom_target(gles-emulator-card
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/emulator-card/system/libs"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GLES_RASTEROID_DIR}/libEGL.dll"
+          "${CMAKE_CURRENT_BINARY_DIR}/emulator-card/system/libs/libEGL.dll"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${GLES_RASTEROID_DIR}/libGLES_CM_NoE.dll"
+          "${CMAKE_CURRENT_BINARY_DIR}/emulator-card/system/libs/libGLES_CM_NoE.dll"
+  VERBATIM)
+add_dependencies(gles gles-emulator-card)
+
 # gles.sis: needs the SDK's makesis (Windows)
 file(TO_NATIVE_PATH "${CMAKE_CURRENT_BINARY_DIR}/gles.exe" GLES_EXE)
 file(TO_NATIVE_PATH "${GLES_RASTEROID_DIR}" GLES_RASTEROID_NATIVE)
