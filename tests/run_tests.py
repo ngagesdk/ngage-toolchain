@@ -619,6 +619,7 @@ def emulator_setup_update():
             assert any(arg.lower().startswith("-dcmake_cxx_compiler=" + expected_cxx) for arg in configure)
             hook = "-DCMAKE_PROJECT_SDL3_net_INCLUDE=" + os.path.join(root, "cmake", "ngage-emu-sdl3-net.cmake")
             assert (hook in configure) == sys.platform.startswith("linux")
+            assert ("-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld" in configure) == sys.platform.startswith("linux")
             assert copy.call_count == 1
             copy.side_effect = PermissionError("locked")
             with mock.patch("sys.stderr", new_callable=io.StringIO) as errors:
