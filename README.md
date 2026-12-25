@@ -73,7 +73,9 @@ python3 tools/make_release.py --platform linux --out dist
 ```
 
 Requirements: Python 3.8+, CMake 3.19+, Ninja, git, LLVM 17+ and a host C
-compiler (GCC/clang on Linux, MSYS2 MinGW on Windows).
+compiler (GCC/clang on Linux; Visual Studio C++ Build Tools with the Windows SDK,
+or MSYS2 MinGW, for the Windows host tools). The emulator also needs Visual Studio
+C++ Build Tools and the Windows SDK.
 
 On Windows, `ngage-setup` downloads LLVM 23.1.7 (about 1 GB) into `llvm/`
 when no full LLVM is found, and upgrades an older bundled LLVM on subsequent

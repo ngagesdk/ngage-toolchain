@@ -325,6 +325,29 @@ LAUNCHER_COMMANDS = ("ngage-cc", "ngage-c++", "ngage-g++2", "ngage-gcc2", "ngage
                      "ngage-implib", "ngage-coff2elf", "ngage-sdkfix", "ngage-setup", "ngage-png2mbm")
 
 
+def _windows_host_compilers(cfg):
+    errors = []
+    compilers = []
+    try:
+        env = _emulator_build_env()
+        compilers.append((cfg.tool("clang"), ["-fuse-ld=link"], env, True))
+    except (OSError, subprocess.SubprocessError) as e:
+        errors.append("Visual Studio C++ environment: %s" % e)
+    gcc = shutil.which("gcc")
+    if gcc:
+        try:
+            target = subprocess.check_output([gcc, "-dumpmachine"], stderr=subprocess.STDOUT, text=True).strip()
+            if not any(name in target.lower() for name in ("mingw", "windows", "cygwin")):
+                errors.append("%s: skipped non-Windows compiler target %s" % (gcc, target))
+                gcc = None
+        except (OSError, subprocess.SubprocessError) as e:
+            errors.append("%s: could not determine compiler target (%s); trying it anyway" % (gcc, e))
+    for cc in (cfg.tool("clang"), os.environ.get("CC"), shutil.which("clang"), gcc):
+        if cc:
+            compilers.append((cc, [], None, False))
+    return compilers, errors
+
+
 def build_windows_launchers(cfg, verbose=False):
     """Windows source checkout: compile bin/ngage-*.exe (CMake and Ninja need real executables)."""
     if os.name != "nt":
@@ -335,18 +358,17 @@ def build_windows_launchers(cfg, verbose=False):
     src = os.path.join(ROOT, "tools", "launcher", "ngage-launch.c")
     out = os.path.join(ROOT, "build", "ngage-launch.exe")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    errors = []
-    for cc in (shutil.which("gcc"), shutil.which("clang"), cfg.tool("clang")):
-        if not cc:
-            continue
+    compilers, errors = _windows_host_compilers(cfg)
+    for cc, flags, env, msvc in compilers:
         try:
-            sh([cc, "-O2", "-municode", "-static", src, "-o", out], verbose)
+            sh([cc] + flags + ["-O2"] + ([] if msvc else ["-municode", "-static"]) +
+               [src, "-o", out], verbose, env=env)
             break
         except (subprocess.CalledProcessError, OSError) as e:
             errors.append("%s: %s" % (cc, e))
     else:
-        raise SystemExit("ngage-setup: cannot build the Windows launchers (need a host gcc or clang):\n  " +
-                         "\n  ".join(errors))
+        raise SystemExit("ngage-setup: cannot build the Windows launchers (need Visual Studio C++ Build Tools "
+                         "or a host MinGW compiler):\n  " + "\n  ".join(errors))
     for c in LAUNCHER_COMMANDS:
         shutil.copy2(out, os.path.join(bindir, c + ".exe"))
     print("      built bin/ngage-*.exe launchers")
@@ -373,27 +395,31 @@ def build_ngage_link(cfg, verbose=False):
             copy_gdb_wrapper()
         return True
     if os.name == "nt":
-        # the LLVM clang setup already uses first, then a MinGW gcc
-        cands = [cfg.tool("clang"), os.environ.get("CC"), shutil.which("clang"), shutil.which("gcc")]
+        cands, errors = _windows_host_compilers(cfg)
     else:
-        cands = [os.environ.get("CC"), shutil.which("cc"), shutil.which("gcc"), shutil.which("clang"),
-                 cfg.tool("clang")]
-    errors, tried = [], set()
-    for cc in cands:
-        if not cc:
-            continue
+        cands = [(cc, [], None, False) for cc in
+                 (os.environ.get("CC"), shutil.which("cc"), shutil.which("gcc"), shutil.which("clang"),
+                  cfg.tool("clang")) if cc]
+        errors = []
+    tried = set()
+    for cc, flags, env, msvc in cands:
         cc = cc if os.path.isabs(cc) else (shutil.which(cc) or cc)
-        if cc in tried or not os.path.exists(cc):
+        key = (os.path.normcase(cc), tuple(flags))
+        if key in tried or not os.path.exists(cc):
             continue
-        tried.add(cc)
-        cmd = [cc, "-std=c99", "-O2", "-o", out] + srcs
+        tried.add(key)
+        cmd = [cc] + flags + ["-std=c99", "-O2", "-o", out] + srcs
         if os.name == "nt":
             cmd.append("-lws2_32")
-            if "gcc" in os.path.basename(cc).lower():
+            if not msvc and "gcc" in os.path.basename(cc).lower():
                 cmd.append("-static")       # no MinGW runtime DLLs next to bin/ngage-link.exe
         if os.path.exists(out):
             os.remove(out)
-        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        except OSError as e:
+            errors.append("%s: %s" % (cc, e))
+            continue
         msg = r.stdout.decode(errors="replace").strip()
         ok = r.returncode == 0 and os.path.exists(out)
         if ok:

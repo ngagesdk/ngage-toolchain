@@ -596,6 +596,61 @@ def windows_llvm_update():
 
 
 @test
+def windows_host_compiler_fallback():
+    from unittest import mock
+    from ngage import setup
+    cfg = mock.Mock()
+    cfg.tool.return_value = "configured-clang"
+    with mock.patch.object(setup, "_emulator_build_env", side_effect=OSError("missing C++ tools")), \
+         mock.patch.object(setup.shutil, "which", side_effect=lambda name: "host-" + name), \
+         mock.patch.object(setup.subprocess, "check_output", return_value="x86_64-w64-mingw32") as target, \
+         mock.patch.dict(os.environ, {"CC": "custom-cc"}):
+        compilers, errors = setup._windows_host_compilers(cfg)
+        assert [c[0] for c in compilers] == ["configured-clang", "custom-cc", "host-clang", "host-gcc"]
+        assert "missing C++ tools" in errors[0]
+        target.return_value = "arm-epoc-pe"
+        compilers, errors = setup._windows_host_compilers(cfg)
+        assert [c[0] for c in compilers] == ["configured-clang", "custom-cc", "host-clang"]
+        assert "arm-epoc-pe" in errors[-1]
+
+
+@test
+def windows_host_tools_setup():
+    """A fresh setup builds host tools without a linker or development environment on PATH."""
+    if os.name != "nt":
+        return "skipped (Windows only)"
+    from unittest import mock
+    from ngage import setup
+    cfg = Config()
+    if not os.path.isfile(cfg.tool("clang")):
+        return "skipped (configured clang not found)"
+    try:
+        setup._emulator_build_env()
+    except (OSError, subprocess.SubprocessError):
+        return "skipped (Visual Studio C++ Build Tools not found)"
+    with tempfile.TemporaryDirectory() as root:
+        os.makedirs(os.path.join(root, "bin"))
+        for directory, names in (("launcher", ("ngage-launch.c",)),
+                                 ("ngage-link", ("ngage-link.c", "bt_common.c", "bt_windows.c", "bt.h"))):
+            dst = os.path.join(root, "tools", directory)
+            os.makedirs(dst)
+            for name in names:
+                shutil.copy2(os.path.join(ROOT, "tools", directory, name), os.path.join(dst, name))
+        script = os.path.join(root, "python", "ngage")
+        os.makedirs(script)
+        with open(os.path.join(script, "launch.py"), "w") as f:
+            f.write("import sys\nprint(' '.join(sys.argv[1:]))\n")
+        path = os.pathsep.join((os.path.dirname(sys.executable), os.path.join(os.environ["SystemRoot"], "System32")))
+        with mock.patch.object(setup, "ROOT", root), \
+             mock.patch.dict(os.environ, {"PATH": path, "VSCMD_VER": "", "CC": ""}):
+            setup.build_windows_launchers(cfg)
+            assert "ngage-setup --probe" in run([os.path.join(root, "bin", "ngage-setup.exe"), "--probe"])
+            assert setup.build_ngage_link(cfg)
+            assert "ngage-link" in run([os.path.join(root, "bin", "ngage-link.exe"), "--version"])
+            assert os.path.isfile(os.path.join(root, "bin", "ngage-gdb.exe"))
+
+
+@test
 def emulator_setup_update():
     """Refresh managed emulator sources without overwriting local changes."""
     import io
